@@ -36,7 +36,41 @@ Check(flick.Fx.Z == 0 && narrowed.Fx.Z == 0, "mouse flick does not trigger a gli
 var micro = new EyeMotion(new Random(4));
 Frame stillA = micro.Update(0, center, area, tracking with { MicroMovements = true });
 Frame stillB = micro.Update(0.14, center, area, tracking with { MicroMovements = true });
-Check(stillA.Pupil != stillB.Pupil && MathF.Abs(stillB.Pupil.X) < 0.008f, "subtle local pupil jitter");
+Check(stillA.Pupil == Vector4.Zero && stillB.Pupil == Vector4.Zero, "stationary pupil does not jitter");
+var withoutTremor = new EyeMotion(new Random(4));
+withoutTremor.Update(0.14, center, area, tracking);
+micro.Update(0.17, moved, area, tracking with { MicroMovements = true });
+withoutTremor.Update(0.17, moved, area, tracking);
+var trembling = micro.Update(0.24, moved, area, tracking with { MicroMovements = true });
+var smooth = withoutTremor.Update(0.24, moved, area, tracking);
+float tremorOffset = Vector4.Distance(trembling.Pupil, smooth.Pupil);
+Check(tremorOffset is > 0 and < 0.008f, "subtle pupil jitter only during the flick response");
+trembling = micro.Update(0.60, moved, area, tracking with { MicroMovements = true });
+smooth = withoutTremor.Update(0.60, moved, area, tracking);
+Check(trembling.Pupil == smooth.Pupil, "pupil jitter fades after the flick");
+
+foreach (int fps in new[] { 30, 60 })
+{
+    var ordinary = new EyeMotion(new Random(4));
+    ordinary.Update(0, center, area, tracking);
+    var normal = ordinary.Update(1.0 / fps, center + new Size(1800 / fps, 0), area, tracking);
+    Check(normal.Eye.X > 0 && ordinary.State == LidState.Open &&
+        MathF.Abs(normal.Eye.W - tracking.Pupil) < 0.008f, $"ordinary cursor movement still tracks at {fps} FPS");
+}
+
+var sustained = new EyeMotion(new Random(4));
+sustained.Update(0, center, area, tracking);
+Frame travel = default;
+for (int tick = 1; tick <= 40; tick++)
+    travel = sustained.Update(tick / 30.0, center + new Size(tick * 95, 0), area, tracking);
+Check(sustained.State == LidState.Open && travel.Eye.W > tracking.Pupil - 0.04f, "one reaction per sustained swipe");
+
+var resumed = new EyeMotion(new Random(4));
+resumed.Update(0, center, area, tracking);
+var resumedFrame = resumed.Update(3, moved, area, tracking);
+Check(resumed.State == LidState.Open && MathF.Abs(resumedFrame.Eye.W - tracking.Pupil) < 0.008f,
+    "cursor movement while rendering is paused does not count as a flick");
+
 var reduced = new EyeMotion(new Random(4));
 reduced.Update(0, center, area, tracking with { ReducedMotion = true, MicroMovements = true });
 var relaxed = reduced.Update(1 / 30.0, moved, area, tracking with { ReducedMotion = true, MicroMovements = true });

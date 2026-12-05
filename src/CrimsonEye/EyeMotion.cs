@@ -11,6 +11,8 @@ internal sealed record EyeOptions(float Pupil = 0.4f, float GazeSpeed = 0.7f, in
 internal sealed class EyeMotion
 {
     private const double BlinkLength = 0.245;
+    private const double FlickRearmDelay = 0.10;
+    private const double PupilTremorLength = 0.36;
     private readonly Random random;
     private Vector2 gaze;
     private Vector2 pupilAim;
@@ -21,6 +23,7 @@ internal sealed class EyeMotion
     private double previousBlink = double.NegativeInfinity;
     private double blinkStart = double.NegativeInfinity;
     private double saccadeUntil;
+    private double flickRearmAt;
     private double constrictionAt = double.NegativeInfinity;
     private float constrictionStrength;
     private double squintUntil;
@@ -47,7 +50,8 @@ internal sealed class EyeMotion
 
     public Frame Update(double now, Point? cursor, Rectangle area, EyeOptions options)
     {
-        float delta = (float)Math.Clamp(now - (lastTime ?? now), 0, 0.15);
+        double sampleInterval = now - (lastTime ?? now);
+        float delta = (float)Math.Clamp(sampleInterval, 0, 0.15);
         if (lastTime is null)
         {
             lastMovement = now;
@@ -60,15 +64,8 @@ internal sealed class EyeMotion
             if (lastCursor is Point previous && previous != mouse)
             {
                 lastMovement = now;
-                var distance = Vector2.Distance(new Vector2(previous.X, previous.Y), new Vector2(mouse.X, mouse.Y));
-                float fastMotion = MathF.Max(22, 1550 * delta);
-                if (distance > fastMotion && now > saccadeUntil)
-                {
-                    saccadeUntil = now + 0.135;
-                    squintUntil = now + 0.40;
-                    constrictionAt = now;
-                    constrictionStrength = Math.Clamp(0.22f + 0.18f * (distance / fastMotion - 1), 0, 0.40f);
-                }
+                if (!options.ReducedMotion && sampleInterval is > 0 and <= 0.12)
+                    ReadFlick(now, sampleInterval, previous, mouse);
             }
             lastCursor = mouse;
             var rate = 8 + 12 * options.GazeSpeed;
@@ -103,8 +100,9 @@ internal sealed class EyeMotion
         float blink = blinking ? BlinkOpen((float)blinkAge) : 1;
         State = idle ? LidState.Closed : blinking ? LidState.Blinking : squint ? LidState.Squinting : LidState.Open;
         float pupilPulse = options.ReducedMotion ? 0 : 0.025f * MathF.Sin((float)(now * 2.15));
+        double flickAge = now - constrictionAt;
         float contraction = options.ReducedMotion ? 0 : constrictionStrength *
-            (float)Math.Clamp(1 - (now - constrictionAt - 0.13) / 0.52, 0, 1);
+            (float)Math.Clamp(1 - (flickAge - 0.13) / 0.52, 0, 1);
         float pupilTarget = Math.Clamp(options.Pupil + pupilPulse - contraction, 0, 1);
         pupil += (pupilTarget - pupil) * Damp(pupilTarget < pupil ? 25 : 6, delta);
 
@@ -115,14 +113,40 @@ internal sealed class EyeMotion
         {
             currentGaze += new Vector2(MathF.Sin((float)(now * 3.63)) * 0.0033f,
                 MathF.Sin((float)(now * 2.81)) * 0.0025f);
-            pupilOffset += new Vector2(
-                0.0037f * MathF.Sin((float)(now * 13.6)) + 0.0015f * MathF.Sin((float)(now * 23.4 + 1)),
-                0.0028f * MathF.Sin((float)(now * 11.9 + 2)) + 0.0012f * MathF.Sin((float)(now * 21.2)));
+            if (flickAge < PupilTremorLength)
+            {
+                float t = (float)flickAge;
+                float envelope = Math.Clamp(t / 0.045f, 0, 1) * (1 - t / (float)PupilTremorLength);
+                pupilOffset += envelope * new Vector2(
+                    0.0037f * MathF.Sin(t * 33.6f) + 0.0015f * MathF.Sin(t * 49.4f + 1),
+                    0.0028f * MathF.Sin(t * 29.9f + 2) + 0.0012f * MathF.Sin(t * 45.2f));
+            }
         }
         var frame = Frame.Initial((float)now);
         frame.Eye = new Vector4(currentGaze, openness * blink, pupil);
         frame.Pupil = new Vector4(pupilOffset, 0, 0);
         return frame;
+    }
+
+    private void ReadFlick(double now, double sampleInterval, Point previous, Point cursor)
+    {
+        var distance = Vector2.Distance(new Vector2(previous.X, previous.Y), new Vector2(cursor.X, cursor.Y));
+        if (now < flickRearmAt)
+        {
+            if (distance > Math.Max(10, 1100 * sampleInterval))
+                flickRearmAt = now + FlickRearmDelay;
+            return;
+        }
+
+        float threshold = MathF.Max(28, (float)(2150 * sampleInterval));
+        if (distance <= threshold)
+            return;
+
+        flickRearmAt = now + FlickRearmDelay;
+        saccadeUntil = now + 0.135;
+        squintUntil = now + 0.40;
+        constrictionAt = now;
+        constrictionStrength = Math.Clamp(0.22f + 0.18f * (distance / threshold - 1), 0, 0.40f);
     }
 
     private double BlinkInterval() => 3 + random.NextDouble() * 5;
