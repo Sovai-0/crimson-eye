@@ -148,7 +148,7 @@ internal sealed class EyeMotion
         {
             Expression.Surprise => MathF.Max(options.Pupil, 0.94f),
             Expression.Anger => options.Pupil * 0.36f,
-            Expression.Stare => options.Pupil * 0.23f,
+            Expression.Stare => MathF.Max(0, options.Pupil * 0.23f + pupilPulse * 0.5f),
             _ => Math.Clamp(options.Pupil + pupilPulse - contraction, 0, 1)
         };
         pupil += (pupilTarget - pupil) * Damp(pupilTarget < pupil || surprised ? 25 : 6, delta);
@@ -156,7 +156,7 @@ internal sealed class EyeMotion
         var currentGaze = gaze;
         var pupilOffset = options.ReducedMotion || staring ? Vector2.Zero : Vector2.Clamp(
             (pupilAim - gaze) * 0.7f, new Vector2(-0.023f), new Vector2(0.023f));
-        if (options.MicroMovements && !options.ReducedMotion && !staring)
+        if (options.MicroMovements && !options.ReducedMotion)
         {
             currentGaze += new Vector2(MathF.Sin((float)(now * 3.63)) * 0.0033f,
                 MathF.Sin((float)(now * 2.81)) * 0.0025f);

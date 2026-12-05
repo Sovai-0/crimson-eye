@@ -174,26 +174,42 @@ reducedEdges.Update(0.4, topEdge, area, reducedSleep);
 Check(reducedEdges.Update(0.6, rightEdge, area, reducedSleep).Pupil.W == 0,
     "reduced motion disables the monitor-edge reaction");
 
-var stare = new EyeMotion(new Random(4));
-var active = tracking with { AutoBlink = true, MicroMovements = true, IdleSeconds = 0 };
-stare.Update(0, moved, area, active);
-var waiting = stare.Update(90, moved, area, active);
-Check(waiting.Eye.X > 0.10f, "a stationary mouse does not trigger a stare when the timer is ready");
-var continued = moved + new Size(10, 0);
-double stareStart = 90 + 1 / 30.0;
-stare.Update(stareStart, continued, area, active);
-for (int tick = 1; tick < 150; tick++)
+foreach (int fps in new[] { 30, 60 })
 {
-    var glance = stare.Update(stareStart + tick / 30.0, tick < 65 ? continued : center - new Size(220, 190), area, active);
-    if (tick >= 7)
-        Check(MathF.Abs(glance.Eye.X) < 0.001f && MathF.Abs(glance.Eye.Y) < 0.001f &&
-            glance.Eye.Z > 0.99f && glance.Eye.W < tracking.Pupil * 0.25f && glance.Pupil == Vector4.Zero,
-            "direct stare holds with a small centered pupil while the mouse moves");
+    var stare = new EyeMotion(new Random(4));
+    var active = tracking with { AutoBlink = true, MicroMovements = true, IdleSeconds = 0 };
+    stare.Update(0, moved, area, active);
+    var waiting = stare.Update(90, moved, area, active);
+    Check(waiting.Eye.X > 0.10f, "a stationary mouse does not trigger a stare when the timer is ready");
+    var continued = moved + new Size(10, 0);
+    double stareStart = 90 + 1.0 / fps;
+    stare.Update(stareStart, continued, area, active);
+    float smallestPupil = 1;
+    float largestPupil = 0;
+    float leftmostGaze = 1;
+    float rightmostGaze = -1;
+    var otherSide = center - new Size(220, 190);
+    for (int tick = 1; tick < fps * 5; tick++)
+    {
+        var glance = stare.Update(stareStart + tick / (double)fps, tick < fps * 2 ? continued : otherSide, area, active);
+        Check(glance.Eye.Z > 0.99f && stare.State != LidState.Blinking, "direct gaze does not blink");
+        if (tick < fps / 4)
+            continue;
+        Check(MathF.Abs(glance.Eye.X) < 0.0045f && MathF.Abs(glance.Eye.Y) < 0.0035f &&
+            glance.Eye.W < tracking.Pupil * 0.26f && glance.Pupil == Vector4.Zero,
+            "direct gaze stays centered with a small pupil while the mouse moves");
+        smallestPupil = MathF.Min(smallestPupil, glance.Eye.W);
+        largestPupil = MathF.Max(largestPupil, glance.Eye.W);
+        leftmostGaze = MathF.Min(leftmostGaze, glance.Eye.X);
+        rightmostGaze = MathF.Max(rightmostGaze, glance.Eye.X);
+    }
+    Check(largestPupil - smallestPupil > 0.015f && rightmostGaze - leftmostGaze > 0.005f,
+        $"the pupil pulse and gaze drift remain animated during direct gaze at {fps} FPS");
+    var following = stare.Update(stareStart + 5, otherSide, area, active);
+    Check(following.Eye.X < -0.015f, "cursor tracking resumes after five seconds");
+    following = stare.Update(stareStart + 5.06, otherSide + new Size(10, 0), area, active);
+    Check(following.Eye.X < -0.05f, "ordinary movement cannot immediately trigger another stare");
 }
-var following = stare.Update(stareStart + 5, center - new Size(220, 190), area, active);
-Check(following.Eye.X < -0.025f, "cursor tracking resumes after five seconds");
-following = stare.Update(stareStart + 5.03, center - new Size(210, 190), area, active);
-Check(following.Eye.X < -0.05f, "ordinary movement cannot immediately trigger another stare");
 
 motion = new EyeMotion(new Random(3));
 bool blinked = false;
