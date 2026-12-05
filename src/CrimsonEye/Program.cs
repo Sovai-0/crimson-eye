@@ -16,6 +16,11 @@ internal static class Program
             if (args.Length == 2 && args[0] == "--probe-settings")
                 return Probe.RunSettings(args[1]);
 
+            if (args.Length == 3 && args[0] is "--bench-window" or "--bench-wallpaper" or "--bench-resize"
+                && int.TryParse(args[1], out int duration))
+                return Benchmark.Run(args[0] == "--bench-wallpaper", Math.Clamp(duration, 3, 3600),
+                    args[0] == "--bench-resize", args[2]);
+
             if (args is ["--wallpaper-worker", var prefix, var owner, var path] && int.TryParse(owner, out int process))
                 return WallpaperWorker.Run(prefix, process, path);
             if (args is ["--probe-wallpaper-switch", var report])
@@ -38,6 +43,8 @@ internal static class Program
         {
             if (args.Length == 2 && args[0].StartsWith("--probe-", StringComparison.Ordinal))
                 File.WriteAllText(args[1], error.ToString());
+            else if (args.Length == 3 && args[0].StartsWith("--bench-", StringComparison.Ordinal))
+                File.WriteAllText(args[2], error.ToString());
             else if (args is not ["--wallpaper-worker", ..])
                 MessageBox.Show(error.Message, "Crimson Eye", MessageBoxButtons.OK, MessageBoxIcon.Error);
             return 1;

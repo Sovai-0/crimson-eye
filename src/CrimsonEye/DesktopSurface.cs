@@ -1,6 +1,5 @@
 using System.ComponentModel;
 using System.Runtime.InteropServices;
-using System.Drawing;
 
 namespace CrimsonEye;
 
@@ -82,8 +81,9 @@ internal sealed class DesktopSurface : NativeWindow, IDisposable
         }
     }
 
+    public nint Host => parent;
     public bool IsAttached => Handle != 0 && IsWindow(Handle) && GetParent(Handle) == parent &&
-        (shellView == 0 || IsWindow(shellView));
+        (shellView == 0 || IsWindow(shellView) && IsWindow(wallpaperLayer));
 
     public string Placement
     {
@@ -108,12 +108,12 @@ internal sealed class DesktopSurface : NativeWindow, IDisposable
                 return false;
             if (shellView == 0)
                 return true;
+            bool found = false;
             for (nint sibling = GetWindow(shellView, 2); sibling != 0; sibling = GetWindow(sibling, 2))
             {
                 if (sibling == wallpaperLayer)
-                    return false;
-                if (sibling == Handle)
-                    return true;
+                    return found;
+                found |= sibling == Handle;
             }
             return false;
         }
@@ -136,6 +136,36 @@ internal sealed class DesktopSurface : NativeWindow, IDisposable
         if (!ClientToScreen(parent, ref origin) ||
             !SetWindowPos(Handle, shellView, bounds.X - origin.X, bounds.Y - origin.Y, bounds.Width, bounds.Height, 0x10 | 0x40))
             throw new Win32Exception();
+    }
+
+    internal static nint FindOwnedSurface(int process)
+    {
+        nint programManager = FindWindow("Progman", null);
+        nint match = FindOwnedChild(programManager, process);
+        if (match != 0)
+            return match;
+        for (nint worker = FindWindowEx(0, 0, "WorkerW", null); worker != 0;
+            worker = FindWindowEx(0, worker, "WorkerW", null))
+        {
+            match = FindOwnedChild(worker, process);
+            if (match != 0)
+                return match;
+        }
+        return 0;
+    }
+
+    private static nint FindOwnedChild(nint parent, int process)
+    {
+        if (parent == 0)
+            return 0;
+        for (nint child = FindWindowEx(parent, 0, null, "Crimson Eye Wallpaper"); child != 0;
+            child = FindWindowEx(parent, child, null, "Crimson Eye Wallpaper"))
+        {
+            GetWindowThreadProcessId(child, out int pid);
+            if (pid == process)
+                return child;
+        }
+        return 0;
     }
 
     protected override void WndProc(ref Message message)
@@ -168,9 +198,10 @@ internal sealed class DesktopSurface : NativeWindow, IDisposable
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
     private static extern nint FindWindow(string? className, string? windowName);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
-    private static extern nint FindWindowEx(nint parent, nint after, string className, string? windowName);
+    private static extern nint FindWindowEx(nint parent, nint after, string? className, string? windowName);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
     private static extern int GetClassName(nint window, System.Text.StringBuilder name, int capacity);
+    [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(nint window, out int process);
     [DllImport("user32.dll")] private static extern nint GetTopWindow(nint window);
     [DllImport("user32.dll")] private static extern nint GetWindow(nint window, uint command);
     [DllImport("user32.dll")] private static extern nint GetParent(nint window);

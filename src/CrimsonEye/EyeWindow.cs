@@ -12,6 +12,7 @@ internal sealed class EyeWindow : Form
     private readonly Surface panel = new();
     private readonly NotifyIcon tray = new();
     private readonly System.Windows.Forms.Timer saveTimer = new() { Interval = 450 };
+    private readonly System.Windows.Forms.Timer occlusionTimer = new() { Interval = 380 };
     private readonly System.Windows.Forms.Timer wallpaperTimer = new() { Interval = 150 };
     private WallpaperProcess? wallpaper;
     private bool wallpaperActive;
@@ -51,6 +52,11 @@ internal sealed class EyeWindow : Form
                 SendMessage(Handle, 0xA1, 2, 0);
             }
         };
+        panel.ContextMenuStrip = new ContextMenuStrip();
+        panel.ContextMenuStrip.Items.Add("Настройки", null, (_, _) => OpenSettings());
+        panel.ContextMenuStrip.Items.Add("Сделать обоями", null, (_, _) => StartWallpaper());
+        panel.ContextMenuStrip.Items.Add("Обычное окно", null, (_, _) => SetMode(WindowMode.Windowed));
+        panel.ContextMenuStrip.Items.Add("Выход", null, (_, _) => Close());
         Controls.Add(panel);
         Controls.Add(menu);
         menu.Items.Add("Сделать обоями", null, (_, _) => StartWallpaper());
@@ -78,6 +84,7 @@ internal sealed class EyeWindow : Form
         ApplyWindowSettings();
         ticker.Frame += DrawFrame;
         saveTimer.Tick += (_, _) => FlushSettings();
+        occlusionTimer.Tick += (_, _) => UpdatePreviewOcclusion();
         wallpaperTimer.Tick += (_, _) => WatchWallpaper();
         VisibleChanged += (_, _) => SyncRendering();
         Resize += (_, _) => { RememberWindow(); SyncRendering(); };
@@ -96,7 +103,17 @@ internal sealed class EyeWindow : Form
         }
         var frame = eye.Update(now, EyeMotion.ReadCursor(), panel.RectangleToScreen(panel.ClientRectangle),
             settings.Eye, settings.Style);
-        renderer.Draw(panel.ClientSize, frame);
+        try
+        {
+            renderer.Draw(panel.ClientSize, frame);
+        }
+        catch (SharpGen.Runtime.SharpGenException error) when (error.ResultCode.Code is
+            unchecked((int)0x887A0005) or unchecked((int)0x887A0006) or unchecked((int)0x887A0007))
+        {
+            renderer.Dispose();
+            renderer = null;
+            return;
+        }
         frameCount++;
         if (now - fpsStart >= 1)
         {
@@ -112,13 +129,30 @@ internal sealed class EyeWindow : Form
         if (disposed)
             return;
         if (Visible && WindowState != FormWindowState.Minimized)
-            ticker.Start();
+        {
+            occlusionTimer.Start();
+            UpdatePreviewOcclusion();
+        }
         else
         {
-            ticker.Stop();
-            frameCount = 0;
-            fpsStart = ticker.Now;
+            occlusionTimer.Stop();
+            PausePreview();
         }
+    }
+
+    private void UpdatePreviewOcclusion()
+    {
+        if (IsHandleCreated && DesktopOcclusion.IsCovered(panel.RectangleToScreen(panel.ClientRectangle), Handle))
+            PausePreview();
+        else
+            ticker.Start();
+    }
+
+    private void PausePreview()
+    {
+        ticker.Stop();
+        frameCount = 0;
+        fpsStart = ticker.Now;
     }
 
     internal void ShowPreview()
@@ -131,6 +165,7 @@ internal sealed class EyeWindow : Form
     }
 
     internal bool WallpaperActive => wallpaperActive;
+    internal int? WallpaperProcessId => wallpaper?.Id;
 
     internal void StartWallpaper()
     {
@@ -287,6 +322,8 @@ internal sealed class EyeWindow : Form
 
     protected override void OnFormClosing(FormClosingEventArgs e)
     {
+        occlusionTimer.Stop();
+        ticker.Stop();
         FlushSettings();
         base.OnFormClosing(e);
     }
@@ -298,11 +335,13 @@ internal sealed class EyeWindow : Form
             disposed = true;
             StopWallpaper();
             wallpaperTimer.Dispose();
+            occlusionTimer.Dispose();
             ticker.Dispose();
             saveTimer.Dispose();
             settingsWindow?.Dispose();
             renderer?.Dispose();
             tray.Visible = false;
+            panel.ContextMenuStrip?.Dispose();
             tray.ContextMenuStrip?.Dispose();
             tray.Dispose();
         }

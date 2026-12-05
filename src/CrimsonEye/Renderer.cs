@@ -27,6 +27,7 @@ internal struct Frame
     public Vector4 Fx;
     public Vector4 FxMore;
     public Vector4 Style;
+    public Vector4 Grid;
     public TearSlots Drops;
 
     public static Frame Initial(float time) => new()
@@ -46,6 +47,7 @@ internal sealed class Renderer : IDisposable
     private readonly ID3D11VertexShader vertex = null!;
     private readonly ID3D11PixelShader eye = null!;
     private readonly ID3D11PixelShader ascii = null!;
+    private readonly ID3D11PixelShader classify = null!;
     private readonly ID3D11PixelShader post = null!;
     private readonly ID3D11Buffer constants = null!;
     private readonly ID3D11Texture2D atlas = null!;
@@ -58,6 +60,10 @@ internal sealed class Renderer : IDisposable
     private ID3D11ShaderResourceView? glyphView;
     private ID3D11RenderTargetView? glyphTarget;
     private Size size;
+    private ID3D11Texture2D? cells;
+    private ID3D11ShaderResourceView? cellView;
+    private ID3D11RenderTargetView? cellTarget;
+    private Size cellGrid;
     private Size sceneSize;
     private bool disposed;
     public string AdapterName { get; }
@@ -87,6 +93,7 @@ internal sealed class Renderer : IDisposable
             var source = reader.ReadToEnd();
             vertex = device.CreateVertexShader(Compiler.Compile(source, "Fullscreen", "Eye.hlsl", "vs_5_0").Span);
             eye = device.CreatePixelShader(Compiler.Compile(source, "DrawEye", "Eye.hlsl", "ps_5_0").Span);
+            classify = device.CreatePixelShader(Compiler.Compile(source, "DrawCells", "Eye.hlsl", "ps_5_0").Span);
             ascii = device.CreatePixelShader(Compiler.Compile(source, "DrawAscii", "Eye.hlsl", "ps_5_0").Span);
             post = device.CreatePixelShader(Compiler.Compile(source, "DrawEffects", "Eye.hlsl", "ps_5_0").Span);
             constants = device.CreateBuffer(new BufferDescription((uint)Marshal.SizeOf<Frame>(), BindFlags.ConstantBuffer));
@@ -100,12 +107,20 @@ internal sealed class Renderer : IDisposable
         }
     }
 
-    public void Draw(Size area, Frame frame, string? capture = null)
+    public bool Draw(Size area, Frame frame, string? capture = null)
     {
         if (area.Width < 1 || area.Height < 1)
-            return;
+            return false;
         if (area != size)
             Resize(area);
+
+        int cellWidth = (int)MathF.Round(11 - 7 * frame.View.W);
+        int cellHeight = (int)MathF.Round(cellWidth * (20f / 12));
+        var grid = new Size(2 * (int)Math.Ceiling(size.Width * 0.5 / cellWidth),
+            2 * (int)Math.Ceiling(size.Height * 0.5 / cellHeight));
+        frame.Grid = new Vector4(grid.Width * 0.5f, grid.Height * 0.5f, cellWidth, cellHeight);
+        if (frame.Ascii.X > 0.5f && grid != cellGrid)
+            ResizeCells(grid);
 
         frame.View.X = size.Width;
         frame.View.Y = size.Height;
@@ -119,12 +134,24 @@ internal sealed class Renderer : IDisposable
         context.PSSetShader(eye);
         context.Draw(3, 0);
 
+        if (frame.Ascii.X > 0.5f)
+        {
+            context.OMSetRenderTargets(cellTarget!);
+            context.RSSetViewport(new Vortice.Mathematics.Viewport(grid.Width, grid.Height));
+            context.PSSetShader(classify);
+            context.PSSetShaderResource(0, sceneView!);
+            context.PSSetShaderResource(1, atlasView);
+            context.Draw(3, 0);
+        }
+
         context.OMSetRenderTargets(glyphTarget!);
         context.RSSetViewport(new Vortice.Mathematics.Viewport(size.Width, size.Height));
         context.PSSetShader(ascii);
         context.PSSetShaderResource(0, sceneView!);
         context.PSSetShaderResource(1, atlasView);
+        context.PSSetShaderResource(3, cellView!);
         context.Draw(3, 0);
+        context.PSSetShaderResource(3, null!);
         context.PSSetShaderResource(0, null!);
         context.OMSetRenderTargets(backTarget!);
         context.PSSetShader(post);
@@ -133,7 +160,9 @@ internal sealed class Renderer : IDisposable
         context.PSSetShaderResource(2, null!);
         if (capture is not null)
             Capture(capture);
-        swapChain.Present(0, PresentFlags.None).CheckError();
+        var result = swapChain.Present(0, PresentFlags.None);
+        result.CheckError();
+        return result.Code != 0x087A0001; // DXGI_STATUS_OCCLUDED
     }
 
     private unsafe void Capture(string path)
@@ -172,6 +201,18 @@ internal sealed class Renderer : IDisposable
         glyphView = device.CreateShaderResourceView(glyphImage);
         glyphTarget = device.CreateRenderTargetView(glyphImage);
         size = area;
+    }
+
+    private void ResizeCells(Size grid)
+    {
+        cellView?.Dispose();
+        cellTarget?.Dispose();
+        cells?.Dispose();
+        cells = device.CreateTexture2D(BackFormat, (uint)grid.Width, (uint)grid.Height,
+            bindFlags: BindFlags.RenderTarget | BindFlags.ShaderResource);
+        cellView = device.CreateShaderResourceView(cells);
+        cellTarget = device.CreateRenderTargetView(cells);
+        cellGrid = grid;
     }
 
     private void ReleaseTargets()
@@ -238,11 +279,15 @@ internal sealed class Renderer : IDisposable
         disposed = true;
         context.ClearState();
         ReleaseTargets();
+        cellView?.Dispose();
+        cellTarget?.Dispose();
+        cells?.Dispose();
         atlasView?.Dispose();
         atlas?.Dispose();
         constants?.Dispose();
         post?.Dispose();
         ascii?.Dispose();
+        classify?.Dispose();
         eye?.Dispose();
         vertex?.Dispose();
         swapChain?.Dispose();

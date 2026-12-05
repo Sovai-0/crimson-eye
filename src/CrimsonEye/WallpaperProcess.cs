@@ -10,6 +10,7 @@ internal sealed class WallpaperProcess : IDisposable
     private readonly Process child;
     private readonly Stopwatch age = Stopwatch.StartNew();
 
+    public int Id => child.Id;
     public bool Ready => !Exited && ready.WaitOne(0);
     public bool Exited => child.HasExited;
     public bool TimedOut => age.Elapsed.TotalSeconds > 12 && !Ready;
@@ -43,7 +44,8 @@ internal sealed class WallpaperProcess : IDisposable
             stop.Set();
             if (!child.WaitForExit(1200))
             {
-                child.Kill();
+                try { child.Kill(); }
+                catch (InvalidOperationException) when (child.HasExited) { }
                 child.WaitForExit(800);
             }
         }

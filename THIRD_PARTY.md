@@ -4,3 +4,4 @@
 - [Vortice.Windows](https://github.com/amerkoleci/Vortice.Windows), MIT.
 - [SharpGenTools](https://github.com/SharpGenTools/SharpGenTools), MIT.
 - [Vortice.Mathematics](https://github.com/amerkoleci/Vortice.Mathematics), MIT.
+- [.NET Desktop Runtime](https://github.com/dotnet/windowsdesktop), MIT. Лицензия и уведомления .NET входят в релизный архив.

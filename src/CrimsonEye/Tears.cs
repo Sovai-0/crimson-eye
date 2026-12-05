@@ -40,6 +40,7 @@ internal sealed class TearMotion(Random? random = null)
             }
 
             float opacity = MathF.Min(Math.Clamp(age / 0.22f, 0, 1), Math.Clamp((drop.Lifetime - age) / 0.4f, 0, 1));
+            frame.Style.W = 1;
             frame.Drops[index] = new Vector4(drop.Origin + drop.Drift * falling, distance, opacity, drop.Lid);
         }
     }

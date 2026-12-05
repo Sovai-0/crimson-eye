@@ -18,6 +18,7 @@ internal sealed partial class SettingsWindow : Form
         MinimumSize = new Size(370, 390);
         ShowInTaskbar = false;
         Font = new Font("Segoe UI", 9);
+        AutoScaleMode = AutoScaleMode.Dpi;
         Controls.Add(tabs);
         AddAppearance();
         AddEye();

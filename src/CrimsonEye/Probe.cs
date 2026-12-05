@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Runtime.InteropServices;
 using System.Drawing.Imaging;
 
 namespace CrimsonEye;
@@ -29,16 +30,37 @@ internal static class Probe
         }
         var windowMenu = (ToolStripMenuItem)window.MainMenuStrip.Items[2];
         windowMenu.DropDownItems[2].PerformClick();
+        bool occlusion = CheckOcclusion(window);
         bool fullscreen = window.FormBorderStyle == FormBorderStyle.None &&
             window.Bounds == Screen.FromControl(window).Bounds;
         windowMenu.DropDownItems[0].PerformClick();
         controls.Close();
         window.Close();
         var settings = store.Load();
-        bool passed = fullscreen && settings.Window.Placement?.Width == 820 &&
+        bool passed = fullscreen && occlusion && settings.Window.Placement?.Width == 820 &&
             settings.CustomPreset?.Palette == Palette.Blood && settings.Window.Mode == WindowMode.Windowed;
-        File.WriteAllText(report, $"Settings restored: {passed}\nFullscreen: {fullscreen}\nWidth: {settings.Window.Placement?.Width}\nPreset: {settings.CustomPreset?.Palette}\n");
+        File.WriteAllText(report, $"Settings restored: {passed}\nFullscreen: {fullscreen}\nFull and partial occlusion distinguished: {occlusion}\nWidth: {settings.Window.Placement?.Width}\nPreset: {settings.CustomPreset?.Palette}\n");
         return passed ? 0 : 1;
+    }
+
+    private static bool CheckOcclusion(Form behind)
+    {
+        var area = new Rectangle(behind.Left + 30, behind.Top + 40, 180, 120);
+        using var cover = new Form
+        {
+            Bounds = new Rectangle(area.X - 2, area.Y - 2, area.Width + 4, area.Height + 4),
+            FormBorderStyle = FormBorderStyle.None,
+            StartPosition = FormStartPosition.Manual,
+            TopMost = true,
+            ShowInTaskbar = false
+        };
+        cover.Show();
+        Application.DoEvents();
+        bool full = DesktopOcclusion.IsCovered(area, behind.Handle);
+        cover.Width = area.Width / 2;
+        Application.DoEvents();
+        bool exposed = !DesktopOcclusion.IsCovered(area, behind.Handle);
+        return full && exposed;
     }
 
     public static int RunWallpaperSwitch(string report)
@@ -56,12 +78,35 @@ internal static class Probe
             Thread.Sleep(8);
         }
         bool first = window.WallpaperActive && !window.Visible;
+        int worker = window.WallpaperProcessId ?? -1;
+        nint initial = DesktopSurface.FindOwnedSurface(worker);
+        bool recovery = false;
+        if (initial != 0 && PostMessage(initial, 0x0010, 0, 0)) // Close only the wallpaper window created by this probe.
+        {
+            watch.Restart();
+            while (watch.Elapsed.TotalSeconds < 5)
+            {
+                Application.DoEvents();
+                nint current = DesktopSurface.FindOwnedSurface(worker);
+                if (current != 0 && current != initial)
+                {
+                    recovery = true;
+                    break;
+                }
+                Thread.Sleep(8);
+            }
+        }
+
         window.ShowPreview();
         bool restored = !window.WallpaperActive && window.Visible;
         window.Close();
-        File.WriteAllText(report, $"Wallpaper worker presented under Explorer: {first}\nWindow restored and worker stopped: {restored}\n");
-        return first && restored ? 0 : 1;
+        bool stopped = DesktopSurface.FindOwnedSurface(worker) == 0;
+        File.WriteAllText(report, $"Wallpaper worker presented under Explorer: {first}\nWallpaper recreated after its HWND was destroyed: {recovery}\nWindow restored and worker stopped: {restored && stopped}\n");
+        return first && recovery && restored && stopped ? 0 : 1;
     }
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern bool PostMessage(nint window, uint message, nint wParam, nint lParam);
 
     public static int Run(bool wallpaper, string report)
     {
@@ -103,7 +148,10 @@ internal static class Probe
                 var styled = Frame.Initial(0.25f);
                 style.Apply(ref styled, false, 0.65f);
                 if (style.Palette is Palette.Crimson or Palette.Blood)
+                {
+                    styled.Style.W = 1;
                     styled.Drops[0] = new System.Numerics.Vector4(0.68f, 0.17f, 0.98f, 1);
+                }
                 renderer.Draw(window.ClientSize, styled, Path.ChangeExtension(report, $".{style.Name}.png"));
             }
         }

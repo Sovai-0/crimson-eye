@@ -57,6 +57,7 @@ internal sealed class WallpaperWorker : ApplicationContext
             return;
         if (stop.WaitOne(0) || owner.HasExited)
         {
+            ticker.Stop();
             ExitThread();
             return;
         }
@@ -69,10 +70,11 @@ internal sealed class WallpaperWorker : ApplicationContext
             settings = store.Load();
         }
 
-        Rectangle wanted = TargetScreen(settings.Wallpaper.Monitor, Screen.AllScreens).Bounds;
+        var display = TargetScreen(settings.Wallpaper.Monitor, Screen.AllScreens);
+        Rectangle wanted = display.Bounds;
         if (surface is not { IsAttached: true })
             ReleaseSurface();
-        if (session.IsPaused || (readySignaled && SessionEvents.ForegroundCovers(wanted)))
+        if (session.IsPaused)
         {
             ticker.Stop();
             return;
@@ -98,6 +100,11 @@ internal sealed class WallpaperWorker : ApplicationContext
                 bounds = wanted;
             }
 
+            if (readySignaled && DesktopOcclusion.IsCovered(display.WorkingArea, surface.Host))
+            {
+                ticker.Stop();
+                return;
+            }
             ticker.Limit = settings.Wallpaper.Fps;
             ticker.Start();
         }
@@ -126,7 +133,7 @@ internal sealed class WallpaperWorker : ApplicationContext
                 ready.Set();
             }
         }
-        catch (SharpGen.Runtime.SharpGenException)
+        catch (Exception error) when (error is SharpGen.Runtime.SharpGenException or Win32Exception)
         {
             Recover(clock.Elapsed.TotalSeconds);
         }
