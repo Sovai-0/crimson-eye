@@ -18,6 +18,31 @@ for (int tick = 151; tick <= 200; tick++)
 Check(motion.State == LidState.Open && frame.Eye.Z > 0.99f, "wakes on movement");
 Check(MathF.Abs(GazeAfter(30) - GazeAfter(144)) < 0.002f, "gaze damping independent of frame rate");
 
+var tracking = new EyeOptions(Pupil: 0.56f, AutoBlink: false, MicroMovements: false);
+var moved = new Point(-400, 300);
+var trackingScene = new EyeScene();
+var crimson = VisualStyle.Presets[0];
+var neutral = trackingScene.Update(0, center, area, tracking, crimson);
+var flick = trackingScene.Update(1 / 30.0, moved, area, tracking, crimson);
+var narrowed = trackingScene.Update(0.13, moved, area, tracking, crimson);
+Frame recovered = default;
+for (var tick = 5; tick <= 45; tick++)
+    recovered = trackingScene.Update(tick / 30.0, moved, area, tracking, crimson);
+Check(flick.Eye.X > 0 && flick.Pupil.X > 0, "pupil leads the iris on a mouse flick");
+Check(narrowed.Eye.W < neutral.Eye.W - 0.22f, "fast mouse movement visibly constricts the pupil");
+Check(recovered.Eye.W > neutral.Eye.W - 0.04f, "pupil returns to normal after the flick");
+Check(flick.Fx.Z == 0 && narrowed.Fx.Z == 0, "mouse flick does not trigger a glitch");
+
+var micro = new EyeMotion(new Random(4));
+Frame stillA = micro.Update(0, center, area, tracking with { MicroMovements = true });
+Frame stillB = micro.Update(0.14, center, area, tracking with { MicroMovements = true });
+Check(stillA.Pupil != stillB.Pupil && MathF.Abs(stillB.Pupil.X) < 0.008f, "subtle local pupil jitter");
+var reduced = new EyeMotion(new Random(4));
+reduced.Update(0, center, area, tracking with { ReducedMotion = true, MicroMovements = true });
+var relaxed = reduced.Update(1 / 30.0, moved, area, tracking with { ReducedMotion = true, MicroMovements = true });
+Check(relaxed.Pupil == Vector4.Zero && MathF.Abs(relaxed.Eye.W - tracking.Pupil) < 0.001f,
+    "reduced motion suppresses pupil jitter and contraction");
+
 motion = new EyeMotion(new Random(3));
 bool blinked = false;
 for (int tick = 0; tick <= 1000; tick++)
@@ -59,7 +84,7 @@ finally
     if (Directory.Exists(folder))
         Directory.Delete(folder);
 }
-Console.WriteLine("Eye animation, tear, preset and configuration checks passed.");
+Console.WriteLine("Eye animation, pupil tracking, tear, preset and configuration checks passed.");
 
 void Check(bool passed, string name)
 {

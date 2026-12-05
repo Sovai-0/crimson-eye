@@ -143,6 +143,7 @@ internal static class Probe
         }
         if (!wallpaper)
         {
+            CapturePupilMotion(renderer, window.ClientSize, report);
             foreach (var style in VisualStyle.Presets)
             {
                 var styled = Frame.Initial(0.25f);
@@ -158,5 +159,21 @@ internal static class Probe
         bool attached = surface?.IsBelowIcons ?? true;
         File.WriteAllText(report, $"Mode: {(wallpaper ? "wallpaper" : "window")}\nGPU: {renderer.AdapterName}\nFrames presented: {frames}\nBelow Explorer icons: {(wallpaper ? attached.ToString() : "n/a")}\n{surface?.Placement}\n");
         return attached && frames > 5 ? 0 : 1;
+    }
+
+    private static void CapturePupilMotion(Renderer renderer, Size size, string report)
+    {
+        var scene = new EyeScene();
+        var area = new Rectangle(Point.Empty, size);
+        var center = new Point(size.Width / 2, size.Height / 2);
+        var side = center + new Size(size.Width / 5, size.Height / 5);
+        var options = new EyeOptions(Pupil: 0.56f, AutoBlink: false);
+        var crimson = VisualStyle.Presets[0];
+        renderer.Draw(size, scene.Update(0, center, area, options, crimson), Path.ChangeExtension(report, ".calm.png"));
+        scene.Update(1 / 30.0, side, area, options, crimson);
+        renderer.Draw(size, scene.Update(0.12, side, area, options, crimson), Path.ChangeExtension(report, ".flick.png"));
+        for (var tick = 4; tick < 40; tick++)
+            scene.Update(tick / 30.0, side, area, options, crimson);
+        renderer.Draw(size, scene.Update(1.4, side, area, options, crimson), Path.ChangeExtension(report, ".settled.png"));
     }
 }

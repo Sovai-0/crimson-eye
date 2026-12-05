@@ -23,6 +23,7 @@ internal struct Frame
 {
     public Vector4 View;
     public Vector4 Eye;
+    public Vector4 Pupil;
     public Vector4 Ascii;
     public Vector4 Fx;
     public Vector4 FxMore;

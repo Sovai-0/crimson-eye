@@ -2,6 +2,7 @@ cbuffer Frame : register(b0)
 {
     float4 view;
     float4 eye;
+    float4 pupilMotion;
     float4 ascii;
     float4 fx;
     float4 fxMore;
@@ -45,10 +46,10 @@ float2 world(float2 pixels)
 float2 lids(float x, float openness)
 {
     float u = saturate((x + 0.96) / 1.88);
-    float peak = pow(saturate(4 * u * (1 - u)), 0.84);
-    float crease = 0.143 * (u - 0.5) - 0.036 * sin(u * 3.14159);
-    float upper = crease + (0.379 + 0.108 * (u - 0.5)) * peak * openness;
-    float lower = crease - (0.293 - 0.110 * (u - 0.5)) * peak * openness * (1.21 - 0.21 * openness);
+    float peak = pow(saturate(4 * u * (1 - u)), 0.85);
+    float crease = -0.28 * (u - 0.5) - 0.023 * sin(u * 3.14159);
+    float upper = crease + (0.448 - 0.078 * (u - 0.5)) * peak * openness;
+    float lower = crease - (0.354 + 0.105 * (u - 0.5)) * peak * openness * (1.21 - 0.21 * openness);
     return float2(lower, upper);
 }
 
@@ -120,6 +121,12 @@ float4 DrawEye(float4 pixel : SV_Position) : SV_Target
     skin *= 1 - 0.76 * lashes;
     float3 outer = float3(0.84, 0.28, 0.33) * skin;
     outer += float3(0.58, 0.15, 0.12) * gx * 0.065 * lowerFold * grain;
+    if (style.x <= 1)
+    {
+        float cheek = noise(p * float2(8, 15) + float2(7, 11));
+        float skinGrain = smoothstep(0.35, 0.9, cheek) * (0.4 + 0.6 * grain);
+        outer += float3(0.50, 0.075, 0.095) * (0.12 * upperLid + 0.16 * lowerLid + 0.19 * skinGrain) * gx * gy;
+    }
 
     float3 tears = style.w > 0.5 ? tearDrops(p) * (1 - opening) : 0;
     [branch]
@@ -133,12 +140,18 @@ float4 DrawEye(float4 pixel : SV_Position) : SV_Target
     float3 white = lerp(float3(0.45, 0.28, 0.30), float3(0.98, 0.94, 0.89), 0.44 * edgeShade + 0.49 * sph);
     white *= 0.89 + grain * 0.21;
     white -= float3(0.04, 0.15, 0.13) * veins;
+    if (style.x <= 1)
+    {
+        float streaks = noise(p * float2(14, 31) + 13.9) * 0.55 + 0.45 * noise(p * 6 + 31.3);
+        float red = smoothstep(0.55, 0.85, streaks) * (0.41 + 0.44 * (1 - sph));
+        white = lerp(white, float3(0.78, 0.13, 0.16), red);
+    }
     float corner = exp(-dot((p - float2(-0.89, -0.035)) * float2(12.2, 24.0),
                             (p - float2(-0.89, -0.035)) * float2(12.2, 24.0)));
     white = lerp(white, float3(0.46, 0.09, 0.10) * (0.5 + grain), corner);
 
     float2 q = p - eye.xy;
-    float radius = length(q / float2(0.405, 0.423));
+    float radius = length(q / float2(0.477, 0.494));
     float3 inner = white;
     [branch]
     if (radius < 1.015)
@@ -153,12 +166,26 @@ float4 DrawEye(float4 pixel : SV_Position) : SV_Target
         float irisLight = 0.91 * fiber + 0.19 * rings + 0.25 * collarette + 0.12 * saturate(-q.y * 4);
         float3 iris = lerp(float3(0.11, 0.003, 0.017), float3(1.0, 0.39, 0.32), saturate(irisLight));
         iris *= 0.20 + 0.80 * (1 - smoothstep(0.85, 1.02, radius));
-        float pupil = lerp(0.22, 0.60, eye.w);
-        iris = lerp(float3(0.0006, 0.0002, 0.0004), iris, smoothstep(pupil - 0.012, pupil + 0.015, radius));
+        if (style.x <= 1)
+        {
+            float lobes = noise(angular * 9.4 + float2(radius * 2.8, radius * 0.9));
+            float branching = noise(angular * 28.0 + float2(radius * 8.4, radius * 3.2));
+            float redPatches = smoothstep(0.39, 0.68, lobes);
+            float redFibers = smoothstep(0.44, 0.75, branching) * smoothstep(0.28, 0.62, fiber);
+            float blood = saturate(redPatches * (0.64 + 0.27 * branching) + 0.38 * redFibers + collarette * 0.19);
+            float pearly = saturate(0.73 + 0.24 * irisLight + 0.13 * saturate(-q.y * 3));
+            float3 pearl = float3(0.99, 0.96, 0.93) * pearly;
+            float3 red = lerp(float3(0.34, 0.012, 0.028), float3(0.84, 0.16, 0.15), fiber);
+            float limbus = 1 - smoothstep(0.89, 0.975, radius);
+            iris = lerp(pearl, red, blood) * (0.08 + 0.92 * limbus);
+        }
+        float pupil = lerp(0.30, 0.72, eye.w);
+        float pupilRadius = length((q - pupilMotion.xy) / float2(0.477, 0.494));
+        iris = lerp(float3(0.0006, 0.0002, 0.0004), iris, smoothstep(pupil - 0.012, pupil + 0.015, pupilRadius));
         float2 reflection = (p - (eye.xy * 0.58 + float2(-0.105, 0.119))) * float2(22, 37);
         float glint = exp(-dot(reflection, reflection) * 2.4) * 0.86;
         glint += 0.17 * exp(-dot(reflection - float2(1.6, -1.25), reflection - float2(1.6, -1.25)) * 1.6);
-        iris += float3(1.0, 0.93, 0.87) * glint;
+        iris += float3(1.0, 0.93, 0.87) * glint * 0.75;
         inner = lerp(white, iris, 1 - smoothstep(0.989, 1.015, radius));
     }
     inner *= 0.44 + 0.56 * smoothstep(-0.001, 0.07, edges.y - p.y);
@@ -180,13 +207,25 @@ float4 DrawCells(float4 pixel : SV_Position) : SV_Target
     color += 0.13 * (sampleScene(center + inset) + sampleScene(center - inset) +
                      sampleScene(center + float2(inset.x, -inset.y)) +
                      sampleScene(center + float2(-inset.x, inset.y)));
+    float2 p = world(center);
+    float2 edges = lids(p.x, eye.z);
+    float outside = max(max(edges.x - p.y, p.y - edges.y), abs(p.x) - 0.94);
+    if (style.x <= 1 && fxMore.x > 0.001 && outside > 0.02)
+    {
+        float flakes = noise(p * float2(12, 16) + 17.8) * 0.66 + noise(p * float2(24, 23) + 5.2) * 0.34;
+        float focus = smoothstep(0.025, 0.09, outside) * (1 - smoothstep(0.16, 0.49, outside));
+        float patch = smoothstep(0.57, 0.84, flakes) * focus * min(1, fxMore.x * 3.5);
+        float red = smoothstep(0.36, 0.68, noise(p * float2(7, 9) + 24.6));
+        float3 ink = lerp(float3(0.85, 0.78, 0.77), float3(0.56, 0.07, 0.105), red);
+        color = max(color, ink * patch * (0.64 + 0.36 * hash(index)));
+    }
     float value = max(color.r, max(color.g, color.b));
     float density = saturate(pow(value, 0.63) * 0.94 + (hash(index) - 0.5) * value * 0.18);
     uint aw, ah;
     atlas.GetDimensions(aw, ah);
     uint glyphIndex = (uint)round(density * (aw / 12 - 1));
     float noiseSeed = hash(index * 0.37 + 73.14);
-    if (value < 0.12 && noiseSeed > 0.953 - fxMore.x * 0.037 && fxMore.x > 0.001)
+    if (outside > 0.018 && value < 0.12 && noiseSeed > 0.953 - fxMore.x * 0.037 && fxMore.x > 0.001)
     {
         float field = saturate(1 - length((center - view.xy * 0.5) / view.xy * float2(1.8, 1.2)));
         float3 tint = style.x == 2 ? float3(0.15, 1, 0.31) :

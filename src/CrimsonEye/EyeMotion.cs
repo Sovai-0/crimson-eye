@@ -13,6 +13,7 @@ internal sealed class EyeMotion
     private const double BlinkLength = 0.245;
     private readonly Random random;
     private Vector2 gaze;
+    private Vector2 pupilAim;
     private Point? lastCursor;
     private double? lastTime;
     private double lastMovement;
@@ -20,8 +21,9 @@ internal sealed class EyeMotion
     private double previousBlink = double.NegativeInfinity;
     private double blinkStart = double.NegativeInfinity;
     private double saccadeUntil;
+    private double constrictionAt = double.NegativeInfinity;
+    private float constrictionStrength;
     private double squintUntil;
-    private double dilateUntil;
     private float openness = 1;
     private float pupil = 0.4f;
     public LidState State { get; private set; }
@@ -59,18 +61,22 @@ internal sealed class EyeMotion
             {
                 lastMovement = now;
                 var distance = Vector2.Distance(new Vector2(previous.X, previous.Y), new Vector2(mouse.X, mouse.Y));
-                if (distance > MathF.Max(22, 1550 * delta) && now > saccadeUntil)
+                float fastMotion = MathF.Max(22, 1550 * delta);
+                if (distance > fastMotion && now > saccadeUntil)
                 {
                     saccadeUntil = now + 0.135;
                     squintUntil = now + 0.40;
-                    dilateUntil = now + 0.9;
+                    constrictionAt = now;
+                    constrictionStrength = Math.Clamp(0.22f + 0.18f * (distance / fastMotion - 1), 0, 0.40f);
                 }
             }
             lastCursor = mouse;
-            var rate = 6 + 10 * options.GazeSpeed;
+            var rate = 8 + 12 * options.GazeSpeed;
             if (!options.ReducedMotion && now < saccadeUntil)
                 rate *= 2.15f;
-            gaze = Vector2.Lerp(gaze, GazeTarget(mouse, area), Damp(rate, delta));
+            var target = GazeTarget(mouse, area);
+            gaze = Vector2.Lerp(gaze, target, Damp(rate, delta));
+            pupilAim = Vector2.Lerp(pupilAim, target, Damp(rate * 1.65f, delta));
         }
 
         bool idle = options.IdleSeconds > 0 && now - lastMovement >= options.IdleSeconds;
@@ -97,15 +103,25 @@ internal sealed class EyeMotion
         float blink = blinking ? BlinkOpen((float)blinkAge) : 1;
         State = idle ? LidState.Closed : blinking ? LidState.Blinking : squint ? LidState.Squinting : LidState.Open;
         float pupilPulse = options.ReducedMotion ? 0 : 0.025f * MathF.Sin((float)(now * 2.15));
-        var pupilTarget = options.Pupil + pupilPulse + (!options.ReducedMotion && now < dilateUntil ? 0.12f : 0);
-        pupil += (Math.Clamp(pupilTarget, 0, 1) - pupil) * Damp(4.4f, delta);
+        float contraction = options.ReducedMotion ? 0 : constrictionStrength *
+            (float)Math.Clamp(1 - (now - constrictionAt - 0.13) / 0.52, 0, 1);
+        float pupilTarget = Math.Clamp(options.Pupil + pupilPulse - contraction, 0, 1);
+        pupil += (pupilTarget - pupil) * Damp(pupilTarget < pupil ? 25 : 6, delta);
 
         var currentGaze = gaze;
+        var pupilOffset = options.ReducedMotion ? Vector2.Zero : Vector2.Clamp(
+            (pupilAim - gaze) * 0.7f, new Vector2(-0.023f), new Vector2(0.023f));
         if (options.MicroMovements && !options.ReducedMotion)
+        {
             currentGaze += new Vector2(MathF.Sin((float)(now * 3.63)) * 0.0033f,
                 MathF.Sin((float)(now * 2.81)) * 0.0025f);
+            pupilOffset += new Vector2(
+                0.0037f * MathF.Sin((float)(now * 13.6)) + 0.0015f * MathF.Sin((float)(now * 23.4 + 1)),
+                0.0028f * MathF.Sin((float)(now * 11.9 + 2)) + 0.0012f * MathF.Sin((float)(now * 21.2)));
+        }
         var frame = Frame.Initial((float)now);
         frame.Eye = new Vector4(currentGaze, openness * blink, pupil);
+        frame.Pupil = new Vector4(pupilOffset, 0, 0);
         return frame;
     }
 
