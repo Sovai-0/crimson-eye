@@ -1,0 +1,20 @@
+{
+  "name": "Blood",
+  "palette": "Blood",
+  "density": 0.74,
+  "brightness": 0.45,
+  "effects": {
+    "crt": 0.16,
+    "bloom": 0.21,
+    "glitch": 0.13,
+    "aberration": 0.05,
+    "noise": 0.27,
+    "vignette": 0.36,
+    "flicker": 0.05
+  },
+  "tears": {
+    "red": true,
+    "intensity": 0.74,
+    "interval": 33
+  }
+}

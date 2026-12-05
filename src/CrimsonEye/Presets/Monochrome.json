@@ -1,0 +1,19 @@
+{
+  "name": "Monochrome",
+  "palette": "Monochrome",
+  "density": 0.73,
+  "saturation": 0,
+  "effects": {
+    "crt": 0.05,
+    "bloom": 0.13,
+    "glitch": 0,
+    "aberration": 0,
+    "noise": 0.13,
+    "vignette": 0.19,
+    "flicker": 0
+  },
+  "tears": {
+    "intensity": 0.28,
+    "interval": 85
+  }
+}

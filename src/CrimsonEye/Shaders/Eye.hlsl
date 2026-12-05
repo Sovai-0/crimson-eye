@@ -3,10 +3,15 @@ cbuffer Frame : register(b0)
     float4 view;
     float4 eye;
     float4 ascii;
+    float4 fx;
+    float4 fxMore;
+    float4 style;
+    float4 drops[6];
 };
 
 Texture2D<float4> scene : register(t0);
 Texture2D<float> atlas : register(t1);
+Texture2D<float4> glyphImage : register(t2);
 
 float4 Fullscreen(uint id : SV_VertexID) : SV_Position
 {
@@ -45,9 +50,50 @@ float2 lids(float x, float openness)
     return float2(lower, upper);
 }
 
+float3 tearDrops(float2 p)
+{
+    float3 light = 0;
+    [unroll]
+    for (int index = 0; index < 6; ++index)
+    {
+        float4 drop = drops[index];
+        if (drop.z <= 0 || abs(p.x - drop.x) > 0.13)
+            continue;
+        float origin = lids(drop.x, drop.w).x - 0.018;
+        float radius = lerp(0.010, 0.029, style.y);
+        float2 q = p - float2(drop.x, origin - drop.y - radius);
+        float stretch = 1.24 + 1.20 * saturate(drop.y * 4);
+        float body = 1 - smoothstep(0.25, 1.12, length(q / float2(radius, radius * stretch)));
+        float wet = exp(-abs(q.x - 0.012 * sin(q.y * 44)) * 92) *
+                    smoothstep(0.010, 0.045, q.y) * exp(-max(q.y, 0) * 13) *
+                    smoothstep(0, 0.030, origin - p.y);
+        float glint = exp(-dot((q - float2(-0.005, 0.004)) * 34, (q - float2(-0.005, 0.004)) * 34) * 5);
+        float3 fluid = lerp(float3(0.53, 0.77, 0.97), float3(0.95, 0.028, 0.11), style.z);
+        light += fluid * drop.z * (body * (0.55 + 0.6 * glint) + wet * 0.27);
+    }
+    return light;
+}
+
+float3 applyPalette(float3 color)
+{
+    float brightness = max(color.r, max(color.g, color.b));
+    float neutral = dot(color, float3(0.25, 0.65, 0.1));
+    if (style.x == 2)
+        color = float3(0.16 * brightness, brightness, 0.20 * neutral);
+    else if (style.x == 3)
+        color = brightness * float3(0.94, 0.95, 0.97);
+    else if (style.x == 4)
+        color = float3(0.73 * brightness, 0.16 * neutral, 0.21 * neutral);
+    else if (style.x == 5)
+        color = float3(0.22 * neutral, 0.68 * brightness, brightness);
+    color = lerp(dot(color, float3(0.25, 0.65, 0.1)).xxx, color, 2 * ascii.w);
+    color = pow(saturate(color), lerp(1.45, 0.62, ascii.z)) * lerp(0.37, 1.55, ascii.y);
+    return saturate(color);
+}
+
 float4 DrawEye(float4 pixel : SV_Position) : SV_Target
 {
-    float2 p = world(pixel.xy);
+    float2 p = world(pixel.xy * view.xy / ceil(view.xy * 0.5));
     float2 edges = lids(p.x, eye.z);
     float xEdge = min(p.x + 0.96, 0.92 - p.x);
     float lidDistance = min(edges.y - p.y, p.y - edges.x);
@@ -103,12 +149,12 @@ float4 DrawEye(float4 pixel : SV_Position) : SV_Target
     float3 inner = lerp(white, iris, 1 - smoothstep(0.989, 1.015, radius));
     inner *= 0.44 + 0.56 * smoothstep(-0.001, 0.07, edges.y - p.y);
     inner *= 0.68 + 0.32 * gx;
-    return float4(saturate(lerp(outer, inner, opening)), 1);
+    return float4(applyPalette(lerp(outer, inner, opening) + tearDrops(p) * (1 - opening)), 1);
 }
 
 float3 sampleScene(float2 pixel)
 {
-    return scene.Load(int3(clamp(int2(pixel), int2(0, 0), int2(view.xy) - 1), 0)).rgb;
+    return scene.Load(int3(clamp(int2(pixel * 0.5), int2(0, 0), int2(ceil(view.xy * 0.5)) - 1), 0)).rgb;
 }
 
 float3 glyph(float2 pixel)
@@ -129,6 +175,17 @@ float3 glyph(float2 pixel)
     int glyphIndex = int(round(density * (aw / 12 - 1)));
     int2 texel = min(int2(frac((pixel - view.xy * 0.5) / cell) * float2(12, 20)), int2(11, 19));
     float mask = atlas.Load(int3(texel + int2(glyphIndex * 12, 0), 0));
+    float noiseSeed = hash(index * 0.37 + 73.14);
+    float field = saturate(1 - length((center - view.xy * 0.5) / view.xy * float2(1.8, 1.2)));
+    if (noiseSeed > 0.953 - fxMore.x * 0.037 && fxMore.x > 0.001)
+    {
+        float stray = atlas.Load(int3(texel + int2((5 + (int)(hash(index) * 12)) * 12, 0), 0));
+        float3 tint = style.x == 2 ? float3(0.15, 1, 0.31) :
+                     style.x == 3 ? 0.82.xxx :
+                     style.x == 5 ? float3(0.19, 0.66, 1) : float3(0.81, 0.24, 0.29);
+        color += tint * stray * fxMore.x * (0.08 + 0.24 * field);
+        mask = max(mask, stray * 0.55 * (1 - value));
+    }
     return saturate(pow(color, 0.85) * (0.60 + 0.95 * pow(max(value, 0.0001), -0.18)) * mask);
 }
 
@@ -136,4 +193,46 @@ float4 DrawAscii(float4 pixel : SV_Position) : SV_Target
 {
     float3 color = ascii.x > 0.5 ? glyph(pixel.xy) : sampleScene(pixel.xy);
     return float4(color, 1);
+}
+
+float3 sampleGlyph(float2 pixel)
+{
+    if (any(pixel < 0) || any(pixel >= view.xy))
+        return 0;
+    return glyphImage.Load(int3(int2(pixel), 0)).rgb;
+}
+
+float4 DrawEffects(float4 pixel : SV_Position) : SV_Target
+{
+    float2 p = pixel.xy;
+    float2 centered = p / view.xy * 2 - 1;
+    p += centered * dot(centered, centered) * fxMore.w * 0.033 * view.xy;
+    if (fx.z > 0)
+    {
+        float band = floor(p.y / max(5, round(view.y / 55)));
+        float seed = hash(float2(band, floor(view.z * 20)));
+        if (seed > 0.74)
+            p.x += (seed - 0.84) * fx.z * view.x * 0.40;
+    }
+
+    float offset = fx.w * 2.1 + fx.z * 6.2;
+    float3 color = sampleGlyph(p);
+    if (offset > 0.16)
+    {
+        float3 fringe = float3(sampleGlyph(p - float2(offset, 0)).r, color.g,
+                              sampleGlyph(p + float2(offset, 0)).b);
+        color = lerp(color, fringe, saturate(fx.w + fx.z * 0.75) * 0.74);
+    }
+    if (fx.y > 0.001)
+    {
+        float radius = max(1, floor(view.y / 450));
+        float3 halo = sampleGlyph(p + float2(radius, 0)) + sampleGlyph(p - float2(radius, 0)) +
+                      sampleGlyph(p + float2(0, radius)) + sampleGlyph(p - float2(0, radius));
+        color += halo * (fx.y * 0.135);
+    }
+
+    float scan = 1 - fx.x * (0.16 + 0.20 * (floor(p.y) % 3 == 0));
+    float fade = 1 - fxMore.y * 0.51 * dot(centered * float2(0.8, 0.7), centered * float2(0.8, 0.7));
+    float flicker = 1 - fxMore.z * 0.09 * (0.5 + 0.5 * sin(view.z * 13 + p.y / view.y * 12));
+    return float4(saturate(color * scan * fade * flicker), 1);
 }

@@ -1,0 +1,18 @@
+{
+  "name": "Crimson",
+  "palette": "Crimson",
+  "density": 0.76,
+  "effects": {
+    "crt": 0.18,
+    "bloom": 0.22,
+    "glitch": 0.16,
+    "aberration": 0.1,
+    "noise": 0.26,
+    "vignette": 0.23,
+    "flicker": 0.05
+  },
+  "tears": {
+    "intensity": 0.38,
+    "interval": 60
+  }
+}

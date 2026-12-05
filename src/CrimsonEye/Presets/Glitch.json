@@ -1,0 +1,18 @@
+{
+  "name": "Glitch",
+  "palette": "Glitch",
+  "density": 0.74,
+  "effects": {
+    "crt": 0.35,
+    "bloom": 0.26,
+    "glitch": 0.78,
+    "aberration": 0.51,
+    "noise": 0.49,
+    "vignette": 0.23,
+    "flicker": 0.11
+  },
+  "tears": {
+    "intensity": 0.36,
+    "interval": 62
+  }
+}

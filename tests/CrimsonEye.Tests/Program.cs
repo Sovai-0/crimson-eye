@@ -28,7 +28,19 @@ for (int tick = 0; tick <= 1000; tick++)
     Check(frame.Eye.Z is >= 0 and <= 1 && frame.Eye.W is >= 0 and <= 1, "animation remains bounded");
 }
 Check(blinked, "blink scheduled");
-Console.WriteLine("Eye animation checks passed.");
+var tears = new TearMotion(new Random(1));
+var tearOptions = new TearOptions();
+tears.Cue(0);
+var dry = Frame.Initial(0);
+tears.Update(0, tearOptions, false, ref dry);
+var wet = Frame.Initial(0.7f);
+tears.Update(0.7, tearOptions with { Enabled = false }, false, ref wet);
+Check(wet.Drops[0].Y > 0 && wet.Drops[0].Z > 0, "active drops continue when spawning stops");
+var faded = Frame.Initial(2.5f);
+tears.Update(2.5, tearOptions with { Enabled = false }, false, ref faded);
+Check(faded.Drops[0] == Vector4.Zero, "drops expire");
+Check(VisualStyle.Presets.Length == 6 && VisualStyle.Presets.All(preset => preset.Ascii), "all presets load");
+Console.WriteLine("Eye animation, tear and preset checks passed.");
 
 void Check(bool passed, string name)
 {

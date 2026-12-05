@@ -38,6 +38,17 @@ internal static class Probe
             side.Eye.Z = 0;
             renderer.Draw(window.ClientSize, side, Path.ChangeExtension(report, ".closed.png"));
         }
+        if (!wallpaper)
+        {
+            foreach (var style in VisualStyle.Presets)
+            {
+                var styled = Frame.Initial(0.25f);
+                style.Apply(ref styled, false, 0.65f);
+                if (style.Palette is Palette.Crimson or Palette.Blood)
+                    styled.Drops[0] = new System.Numerics.Vector4(0.68f, 0.17f, 0.98f, 1);
+                renderer.Draw(window.ClientSize, styled, Path.ChangeExtension(report, $".{style.Name}.png"));
+            }
+        }
         bool attached = surface?.IsBelowIcons ?? true;
         File.WriteAllText(report, $"Mode: {(wallpaper ? "wallpaper" : "window")}\nGPU: {renderer.AdapterName}\nFrames presented: {frames}\nBelow Explorer icons: {(wallpaper ? attached.ToString() : "n/a")}\n{surface?.Placement}\n");
         return attached && frames > 5 ? 0 : 1;

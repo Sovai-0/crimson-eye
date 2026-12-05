@@ -34,7 +34,7 @@ internal sealed class EyeWindow : Form
     private readonly System.Windows.Forms.Timer timer = new() { Interval = 8 };
     private readonly Stopwatch elapsed = Stopwatch.StartNew();
     private Renderer? renderer;
-    private readonly EyeMotion eye = new();
+    private readonly EyeScene eye = new();
     private double nextFrame;
     private static readonly EyeOptions Options = new();
 
@@ -54,7 +54,7 @@ internal sealed class EyeWindow : Form
             if (now < nextFrame)
                 return;
             nextFrame = Math.Max(now, nextFrame + 1.0 / 60);
-            renderer?.Draw(ClientSize, eye.Update(now, EyeMotion.ReadCursor(), RectangleToScreen(ClientRectangle), Options));
+            renderer?.Draw(ClientSize, eye.Update(now, EyeMotion.ReadCursor(), RectangleToScreen(ClientRectangle), Options, VisualStyle.Presets[0]));
         };
     }
 

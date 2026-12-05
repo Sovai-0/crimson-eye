@@ -3,6 +3,7 @@ using System.Drawing.Text;
 using System.Numerics;
 using System.Reflection;
 using System.Runtime.InteropServices;
+using System.Runtime.CompilerServices;
 using Vortice.D3DCompiler;
 using Vortice.Direct3D;
 using Vortice.Direct3D11;
@@ -11,18 +12,28 @@ using static Vortice.Direct3D11.D3D11;
 
 namespace CrimsonEye;
 
+[InlineArray(6)]
+internal struct TearSlots
+{
+    private Vector4 first;
+}
+
 [StructLayout(LayoutKind.Sequential)]
 internal struct Frame
 {
     public Vector4 View;
     public Vector4 Eye;
     public Vector4 Ascii;
+    public Vector4 Fx;
+    public Vector4 FxMore;
+    public Vector4 Style;
+    public TearSlots Drops;
 
     public static Frame Initial(float time) => new()
     {
         View = new Vector4(0, 0, time, 0.8f),
         Eye = new Vector4(0, 0, 1, 0.4f),
-        Ascii = new Vector4(1, 0, 0, 0)
+        Ascii = new Vector4(1, 0.55f, 0.49f, 0.55f)
     };
 }
 
@@ -35,6 +46,7 @@ internal sealed class Renderer : IDisposable
     private readonly ID3D11VertexShader vertex = null!;
     private readonly ID3D11PixelShader eye = null!;
     private readonly ID3D11PixelShader ascii = null!;
+    private readonly ID3D11PixelShader post = null!;
     private readonly ID3D11Buffer constants = null!;
     private readonly ID3D11Texture2D atlas = null!;
     private readonly ID3D11ShaderResourceView atlasView = null!;
@@ -42,7 +54,11 @@ internal sealed class Renderer : IDisposable
     private ID3D11Texture2D? scene;
     private ID3D11ShaderResourceView? sceneView;
     private ID3D11RenderTargetView? sceneTarget;
+    private ID3D11Texture2D? glyphImage;
+    private ID3D11ShaderResourceView? glyphView;
+    private ID3D11RenderTargetView? glyphTarget;
     private Size size;
+    private Size sceneSize;
     public string AdapterName { get; }
 
     public Renderer(nint window)
@@ -71,6 +87,7 @@ internal sealed class Renderer : IDisposable
             vertex = device.CreateVertexShader(Compiler.Compile(source, "Fullscreen", "Eye.hlsl", "vs_5_0").Span);
             eye = device.CreatePixelShader(Compiler.Compile(source, "DrawEye", "Eye.hlsl", "ps_5_0").Span);
             ascii = device.CreatePixelShader(Compiler.Compile(source, "DrawAscii", "Eye.hlsl", "ps_5_0").Span);
+            post = device.CreatePixelShader(Compiler.Compile(source, "DrawEffects", "Eye.hlsl", "ps_5_0").Span);
             constants = device.CreateBuffer(new BufferDescription((uint)Marshal.SizeOf<Frame>(), BindFlags.ConstantBuffer));
             atlas = CreateAtlas(device);
             atlasView = device.CreateShaderResourceView(atlas);
@@ -97,16 +114,22 @@ internal sealed class Renderer : IDisposable
         context.IASetPrimitiveTopology(PrimitiveTopology.TriangleList);
 
         context.OMSetRenderTargets(sceneTarget!);
-        context.RSSetViewport(new Vortice.Mathematics.Viewport(size.Width, size.Height));
+        context.RSSetViewport(new Vortice.Mathematics.Viewport(sceneSize.Width, sceneSize.Height));
         context.PSSetShader(eye);
         context.Draw(3, 0);
 
-        context.OMSetRenderTargets(backTarget!);
+        context.OMSetRenderTargets(glyphTarget!);
+        context.RSSetViewport(new Vortice.Mathematics.Viewport(size.Width, size.Height));
         context.PSSetShader(ascii);
         context.PSSetShaderResource(0, sceneView!);
         context.PSSetShaderResource(1, atlasView);
         context.Draw(3, 0);
         context.PSSetShaderResource(0, null!);
+        context.OMSetRenderTargets(backTarget!);
+        context.PSSetShader(post);
+        context.PSSetShaderResource(2, glyphView!);
+        context.Draw(3, 0);
+        context.PSSetShaderResource(2, null!);
         if (capture is not null)
             Capture(capture);
         swapChain.Present(0, PresentFlags.None).CheckError();
@@ -138,15 +161,23 @@ internal sealed class Renderer : IDisposable
         swapChain.ResizeBuffers(0, (uint)area.Width, (uint)area.Height, Format.Unknown, SwapChainFlags.None).CheckError();
         using var back = swapChain.GetBuffer<ID3D11Texture2D>(0);
         backTarget = device.CreateRenderTargetView(back);
-        scene = device.CreateTexture2D(BackFormat, (uint)area.Width, (uint)area.Height,
+        sceneSize = new Size((area.Width + 1) / 2, (area.Height + 1) / 2);
+        scene = device.CreateTexture2D(BackFormat, (uint)sceneSize.Width, (uint)sceneSize.Height,
             bindFlags: BindFlags.RenderTarget | BindFlags.ShaderResource);
         sceneTarget = device.CreateRenderTargetView(scene);
         sceneView = device.CreateShaderResourceView(scene);
+        glyphImage = device.CreateTexture2D(BackFormat, (uint)area.Width, (uint)area.Height,
+            bindFlags: BindFlags.RenderTarget | BindFlags.ShaderResource);
+        glyphView = device.CreateShaderResourceView(glyphImage);
+        glyphTarget = device.CreateRenderTargetView(glyphImage);
         size = area;
     }
 
     private void ReleaseTargets()
     {
+        glyphView?.Dispose();
+        glyphTarget?.Dispose();
+        glyphImage?.Dispose();
         sceneView?.Dispose();
         sceneTarget?.Dispose();
         scene?.Dispose();
@@ -206,6 +237,7 @@ internal sealed class Renderer : IDisposable
         atlasView?.Dispose();
         atlas?.Dispose();
         constants?.Dispose();
+        post?.Dispose();
         ascii?.Dispose();
         eye?.Dispose();
         vertex?.Dispose();

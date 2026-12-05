@@ -1,0 +1,17 @@
+{
+  "name": "Matrix",
+  "palette": "Matrix",
+  "density": 0.69,
+  "effects": {
+    "crt": 0.28,
+    "bloom": 0.25,
+    "glitch": 0.22,
+    "aberration": 0,
+    "noise": 0.48,
+    "vignette": 0.22,
+    "flicker": 0.06
+  },
+  "tears": {
+    "enabled": false
+  }
+}
