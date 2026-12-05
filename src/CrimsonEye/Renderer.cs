@@ -1,0 +1,216 @@
+using System.Drawing.Imaging;
+using System.Drawing.Text;
+using System.Numerics;
+using System.Reflection;
+using System.Runtime.InteropServices;
+using Vortice.D3DCompiler;
+using Vortice.Direct3D;
+using Vortice.Direct3D11;
+using Vortice.DXGI;
+using static Vortice.Direct3D11.D3D11;
+
+namespace CrimsonEye;
+
+[StructLayout(LayoutKind.Sequential)]
+internal struct Frame
+{
+    public Vector4 View;
+    public Vector4 Eye;
+    public Vector4 Ascii;
+
+    public static Frame Initial(float time) => new()
+    {
+        View = new Vector4(0, 0, time, 0.8f),
+        Eye = new Vector4(0, 0, 1, 0.4f),
+        Ascii = new Vector4(1, 0, 0, 0)
+    };
+}
+
+internal sealed class Renderer : IDisposable
+{
+    private const Format BackFormat = Format.B8G8R8A8_UNorm;
+    private readonly ID3D11Device device;
+    private readonly ID3D11DeviceContext context;
+    private readonly IDXGISwapChain1 swapChain = null!;
+    private readonly ID3D11VertexShader vertex = null!;
+    private readonly ID3D11PixelShader eye = null!;
+    private readonly ID3D11PixelShader ascii = null!;
+    private readonly ID3D11Buffer constants = null!;
+    private readonly ID3D11Texture2D atlas = null!;
+    private readonly ID3D11ShaderResourceView atlasView = null!;
+    private ID3D11RenderTargetView? backTarget;
+    private ID3D11Texture2D? scene;
+    private ID3D11ShaderResourceView? sceneView;
+    private ID3D11RenderTargetView? sceneTarget;
+    private Size size;
+    public string AdapterName { get; }
+
+    public Renderer(nint window)
+    {
+        device = D3D11CreateDevice(DriverType.Hardware, DeviceCreationFlags.BgraSupport, FeatureLevel.Level_11_0);
+        context = device.ImmediateContext;
+        try
+        {
+            using var dxgi = device.QueryInterface<IDXGIDevice>();
+            using var adapter = dxgi.GetAdapter();
+            AdapterName = adapter.Description.Description;
+            using var factory = adapter.GetParent<IDXGIFactory2>();
+            var description = new SwapChainDescription1
+            {
+                Format = BackFormat,
+                SampleDescription = new SampleDescription(1, 0),
+                BufferUsage = Usage.RenderTargetOutput,
+                BufferCount = 2,
+                SwapEffect = SwapEffect.Discard,
+                Scaling = Scaling.Stretch
+            };
+            swapChain = factory.CreateSwapChainForHwnd(device, window, description);
+            factory.MakeWindowAssociation(window, WindowAssociationFlags.IgnoreAltEnter);
+            using var reader = new StreamReader(Asset("Shaders.Eye.hlsl"));
+            var source = reader.ReadToEnd();
+            vertex = device.CreateVertexShader(Compiler.Compile(source, "Fullscreen", "Eye.hlsl", "vs_5_0").Span);
+            eye = device.CreatePixelShader(Compiler.Compile(source, "DrawEye", "Eye.hlsl", "ps_5_0").Span);
+            ascii = device.CreatePixelShader(Compiler.Compile(source, "DrawAscii", "Eye.hlsl", "ps_5_0").Span);
+            constants = device.CreateBuffer(new BufferDescription((uint)Marshal.SizeOf<Frame>(), BindFlags.ConstantBuffer));
+            atlas = CreateAtlas(device);
+            atlasView = device.CreateShaderResourceView(atlas);
+        }
+        catch
+        {
+            Dispose();
+            throw;
+        }
+    }
+
+    public void Draw(Size area, Frame frame, string? capture = null)
+    {
+        if (area.Width < 1 || area.Height < 1)
+            return;
+        if (area != size)
+            Resize(area);
+
+        frame.View.X = size.Width;
+        frame.View.Y = size.Height;
+        context.UpdateSubresource(frame, constants);
+        context.VSSetShader(vertex);
+        context.PSSetConstantBuffer(0, constants);
+        context.IASetPrimitiveTopology(PrimitiveTopology.TriangleList);
+
+        context.OMSetRenderTargets(sceneTarget!);
+        context.RSSetViewport(new Vortice.Mathematics.Viewport(size.Width, size.Height));
+        context.PSSetShader(eye);
+        context.Draw(3, 0);
+
+        context.OMSetRenderTargets(backTarget!);
+        context.PSSetShader(ascii);
+        context.PSSetShaderResource(0, sceneView!);
+        context.PSSetShaderResource(1, atlasView);
+        context.Draw(3, 0);
+        context.PSSetShaderResource(0, null!);
+        if (capture is not null)
+            Capture(capture);
+        swapChain.Present(0, PresentFlags.None).CheckError();
+    }
+
+    private unsafe void Capture(string path)
+    {
+        using var back = swapChain.GetBuffer<ID3D11Texture2D>(0);
+        using var staging = device.CreateTexture2D(BackFormat, (uint)size.Width, (uint)size.Height,
+            bindFlags: BindFlags.None, usage: ResourceUsage.Staging, cpuAccessFlags: CpuAccessFlags.Read);
+        context.CopyResource(staging, back);
+        context.Map(staging, 0, MapMode.Read, Vortice.Direct3D11.MapFlags.None, out var mapped).CheckError();
+        try
+        {
+            using var image = new Bitmap(size.Width, size.Height, (int)mapped.RowPitch,
+                PixelFormat.Format32bppArgb, mapped.DataPointer);
+            image.Save(path, ImageFormat.Png);
+        }
+        finally
+        {
+            context.Unmap(staging, 0);
+        }
+    }
+
+    private void Resize(Size area)
+    {
+        context.UnsetRenderTargets();
+        ReleaseTargets();
+        swapChain.ResizeBuffers(0, (uint)area.Width, (uint)area.Height, Format.Unknown, SwapChainFlags.None).CheckError();
+        using var back = swapChain.GetBuffer<ID3D11Texture2D>(0);
+        backTarget = device.CreateRenderTargetView(back);
+        scene = device.CreateTexture2D(BackFormat, (uint)area.Width, (uint)area.Height,
+            bindFlags: BindFlags.RenderTarget | BindFlags.ShaderResource);
+        sceneTarget = device.CreateRenderTargetView(scene);
+        sceneView = device.CreateShaderResourceView(scene);
+        size = area;
+    }
+
+    private void ReleaseTargets()
+    {
+        sceneView?.Dispose();
+        sceneTarget?.Dispose();
+        scene?.Dispose();
+        backTarget?.Dispose();
+    }
+
+    internal static Stream Asset(string name) =>
+        Assembly.GetExecutingAssembly().GetManifestResourceStream($"CrimsonEye.{name}") ??
+        throw new FileNotFoundException($"Не найден ресурс {name}.");
+
+    private static unsafe ID3D11Texture2D CreateAtlas(ID3D11Device device)
+    {
+        const int glyphWidth = 12;
+        const int glyphHeight = 20;
+        const string characters = " .,:;irsXA253hMHGS#9B&@%$";
+        using var fontFile = Asset("Assets.Mono.ttf");
+        using var buffer = new MemoryStream();
+        fontFile.CopyTo(buffer);
+        using var fonts = new PrivateFontCollection();
+        var fontBytes = buffer.ToArray();
+        fixed (byte* fontAddress = fontBytes)
+        {
+            fonts.AddMemoryFont((nint)fontAddress, fontBytes.Length);
+            using var font = new Font(fonts.Families[0], 18, FontStyle.Regular, GraphicsUnit.Pixel);
+            var glyphs = new List<byte[]>();
+            foreach (char character in characters)
+            {
+                using var bitmap = new Bitmap(glyphWidth, glyphHeight, PixelFormat.Format32bppArgb);
+                using var graphics = Graphics.FromImage(bitmap);
+                graphics.Clear(Color.Black);
+                graphics.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
+                graphics.DrawString(character.ToString(), font, Brushes.White, 0, -1, StringFormat.GenericTypographic);
+                var pixels = new byte[glyphWidth * glyphHeight];
+                for (var y = 0; y < glyphHeight; y++)
+                for (var x = 0; x < glyphWidth; x++)
+                    pixels[y * glyphWidth + x] = bitmap.GetPixel(x, y).R;
+                glyphs.Add(pixels);
+            }
+
+            var ordered = glyphs.OrderBy(glyph => glyph.Sum(value => (int)value)).ToArray();
+            int stride = glyphWidth * ordered.Length;
+            byte[] texture = new byte[stride * glyphHeight];
+            for (var index = 0; index < ordered.Length; index++)
+            for (var y = 0; y < glyphHeight; y++)
+                Array.Copy(ordered[index], y * glyphWidth, texture, y * stride + index * glyphWidth, glyphWidth);
+            fixed (byte* address = texture)
+                return device.CreateTexture2D(new Texture2DDescription(Format.R8_UNorm, (uint)stride, glyphHeight,
+                    1, 1, BindFlags.ShaderResource, ResourceUsage.Immutable),
+                    new SubresourceData((nint)address, (uint)stride, (uint)texture.Length));
+        }
+    }
+
+    public void Dispose()
+    {
+        context.ClearState();
+        ReleaseTargets();
+        atlasView?.Dispose();
+        atlas?.Dispose();
+        constants?.Dispose();
+        ascii?.Dispose();
+        eye?.Dispose();
+        vertex?.Dispose();
+        swapChain?.Dispose();
+        context.Dispose();
+        device.Dispose();
+    }
+}

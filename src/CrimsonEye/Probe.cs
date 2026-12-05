@@ -1,0 +1,36 @@
+using System.Diagnostics;
+using System.Drawing.Imaging;
+
+namespace CrimsonEye;
+
+internal static class Probe
+{
+    public static int Run(bool wallpaper, string report)
+    {
+        using var window = new Form { Text = "Crimson Eye — проверка", ClientSize = new Size(1000, 650),
+            BackColor = Color.Black, StartPosition = FormStartPosition.CenterScreen, TopMost = true };
+        using var surface = wallpaper ? new DesktopSurface(Screen.PrimaryScreen!.Bounds) : null;
+        if (!wallpaper)
+            window.Show();
+
+        using var renderer = new Renderer(surface?.Handle ?? window.Handle);
+        var watch = Stopwatch.StartNew();
+        var frames = 0;
+        while (watch.Elapsed.TotalSeconds < 2)
+        {
+            Application.DoEvents();
+            if (wallpaper)
+                renderer.Draw(Screen.PrimaryScreen!.Bounds.Size, Frame.Initial((float)watch.Elapsed.TotalSeconds));
+            else
+                renderer.Draw(window.ClientSize, Frame.Initial((float)watch.Elapsed.TotalSeconds));
+            frames++;
+            Thread.Sleep(16);
+        }
+
+        renderer.Draw(wallpaper ? Screen.PrimaryScreen!.Bounds.Size : window.ClientSize,
+            Frame.Initial(0), Path.ChangeExtension(report, ".png"));
+        bool attached = surface?.IsBelowIcons ?? true;
+        File.WriteAllText(report, $"Mode: {(wallpaper ? "wallpaper" : "window")}\nGPU: {renderer.AdapterName}\nFrames presented: {frames}\nBelow Explorer icons: {(wallpaper ? attached.ToString() : "n/a")}\n{surface?.Placement}\n");
+        return attached && frames > 5 ? 0 : 1;
+    }
+}
