@@ -12,7 +12,7 @@ internal sealed class EyeMotion
 {
     private const double BlinkLength = 0.245;
     private const double FlickRearmDelay = 0.10;
-    private const double PupilTremorLength = 0.36;
+    private const double PupilTremorLength = 1.05;
     private readonly Random random;
     private Vector2 gaze;
     private Vector2 pupilAim;
@@ -116,7 +116,8 @@ internal sealed class EyeMotion
             if (flickAge < PupilTremorLength)
             {
                 float t = (float)flickAge;
-                float envelope = Math.Clamp(t / 0.045f, 0, 1) * (1 - t / (float)PupilTremorLength);
+                float fade = MathF.Sqrt(1 - t / (float)PupilTremorLength);
+                float envelope = Math.Clamp(t / 0.045f, 0, 1) * fade;
                 pupilOffset += envelope * new Vector2(
                     0.0037f * MathF.Sin(t * 33.6f) + 0.0015f * MathF.Sin(t * 49.4f + 1),
                     0.0028f * MathF.Sin(t * 29.9f + 2) + 0.0012f * MathF.Sin(t * 45.2f));

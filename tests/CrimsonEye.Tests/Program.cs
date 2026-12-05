@@ -45,8 +45,11 @@ var trembling = micro.Update(0.24, moved, area, tracking with { MicroMovements =
 var smooth = withoutTremor.Update(0.24, moved, area, tracking);
 float tremorOffset = Vector4.Distance(trembling.Pupil, smooth.Pupil);
 Check(tremorOffset is > 0 and < 0.008f, "subtle pupil jitter only during the flick response");
-trembling = micro.Update(0.60, moved, area, tracking with { MicroMovements = true });
-smooth = withoutTremor.Update(0.60, moved, area, tracking);
+trembling = micro.Update(1.17, moved, area, tracking with { MicroMovements = true });
+smooth = withoutTremor.Update(1.17, moved, area, tracking);
+Check(trembling.Pupil != smooth.Pupil, "pupil jitter is still present one second after the flick");
+trembling = micro.Update(1.27, moved, area, tracking with { MicroMovements = true });
+smooth = withoutTremor.Update(1.27, moved, area, tracking);
 Check(trembling.Pupil == smooth.Pupil, "pupil jitter fades after the flick");
 
 foreach (int fps in new[] { 30, 60 })

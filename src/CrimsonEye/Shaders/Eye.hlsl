@@ -151,7 +151,8 @@ float4 DrawEye(float4 pixel : SV_Position) : SV_Target
     white = lerp(white, float3(0.46, 0.09, 0.10) * (0.5 + grain), corner);
 
     float2 q = p - eye.xy;
-    float radius = length(q / float2(0.477, 0.494));
+    float2 irisScale = float2(0.477, 0.494);
+    float radius = length(q / irisScale);
     float3 inner = white;
     [branch]
     if (radius < 1.015)
@@ -166,21 +167,28 @@ float4 DrawEye(float4 pixel : SV_Position) : SV_Target
         float irisLight = 0.91 * fiber + 0.19 * rings + 0.25 * collarette + 0.12 * saturate(-q.y * 4);
         float3 iris = lerp(float3(0.11, 0.003, 0.017), float3(1.0, 0.39, 0.32), saturate(irisLight));
         iris *= 0.20 + 0.80 * (1 - smoothstep(0.85, 1.02, radius));
+        float pupil = lerp(0.30, 0.72, eye.w);
+        float pupilRadius = length((q - pupilMotion.xy) / irisScale);
         if (style.x <= 1)
         {
-            float lobes = noise(angular * 9.4 + float2(radius * 2.8, radius * 0.9));
-            float branching = noise(angular * 28.0 + float2(radius * 8.4, radius * 3.2));
-            float redPatches = smoothstep(0.39, 0.68, lobes);
-            float redFibers = smoothstep(0.44, 0.75, branching) * smoothstep(0.28, 0.62, fiber);
-            float blood = saturate(redPatches * (0.64 + 0.27 * branching) + 0.38 * redFibers + collarette * 0.19);
+            // Shape the veins in iris space, then fade them by distance from the moving pupil.
+            float outward = saturate((pupilRadius - pupil) / (1 - pupil));
+            float2 tangent = float2(-angular.y, angular.x);
+            float warp = 0.24 * (noise(angular * 7.5 + float2(radius * 5.4, radius * 3.2)) - 0.5)
+                         + 0.023 * sin(angle * 13 + radius * 17);
+            float2 curved = angular + tangent * warp;
+            float veins = smoothstep(0.37, 0.71, noise(curved * 16.5 + float2(14, 5)));
+            float2 fork = curved + tangent * (0.039 * outward);
+            float branches = smoothstep(0.49, 0.75, noise(fork * 36 + float2(6, 17)));
+            float innerRidge = exp(-pow((outward - 0.105 - 0.037 * sin(angle * 17 + 2)) * 13, 2));
+            float fade = (1 - smoothstep(0.30, 0.92, outward)) * (1 - smoothstep(0.82, 0.96, radius));
+            float blood = saturate(0.10 + 0.83 * veins + 0.32 * branches + 0.14 * innerRidge) * fade;
             float pearly = saturate(0.73 + 0.24 * irisLight + 0.13 * saturate(-q.y * 3));
             float3 pearl = float3(0.99, 0.96, 0.93) * pearly;
             float3 red = lerp(float3(0.34, 0.012, 0.028), float3(0.84, 0.16, 0.15), fiber);
             float limbus = 1 - smoothstep(0.89, 0.975, radius);
             iris = lerp(pearl, red, blood) * (0.08 + 0.92 * limbus);
         }
-        float pupil = lerp(0.30, 0.72, eye.w);
-        float pupilRadius = length((q - pupilMotion.xy) / float2(0.477, 0.494));
         iris = lerp(float3(0.0006, 0.0002, 0.0004), iris, smoothstep(pupil - 0.012, pupil + 0.015, pupilRadius));
         float2 reflection = (p - (eye.xy * 0.58 + float2(-0.105, 0.119))) * float2(22, 37);
         float glint = exp(-dot(reflection, reflection) * 2.4) * 0.86;
