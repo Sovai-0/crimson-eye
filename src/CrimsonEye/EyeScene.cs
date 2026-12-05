@@ -8,9 +8,10 @@ internal sealed class EyeScene
     private double? nextGlitch;
     private double lastGlitch = -10;
 
-    public Frame Update(double now, Point? cursor, Rectangle area, EyeOptions options, VisualStyle style)
+    public Frame Update(double now, Point? cursor, Rectangle area, EyeOptions options, VisualStyle style,
+        Rectangle? monitor = null)
     {
-        var frame = eye.Update(now, cursor, area, options);
+        var frame = eye.Update(now, cursor, area, options, monitor);
         if (nextGlitch is null)
             nextGlitch = now + GlitchDelay();
         if (now >= nextGlitch)

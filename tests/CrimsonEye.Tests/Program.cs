@@ -81,8 +81,7 @@ foreach (int fps in new[] { 30, 60 })
     {
         pointer.Offset(tick <= leg ? step : 0, tick <= leg ? 0 : tick <= 2 * leg ? step : -step);
         var turned = zigzag.Update(tick / (double)fps, pointer, area, tracking);
-        Check((turned.Pupil.W > 0) == (tick > leg * 2),
-            $"fast perpendicular turns and reversals trigger anger without a pause at {fps} FPS");
+        Check(turned.Pupil.W == 0, $"fast turns in the middle of the monitor do not cause anger at {fps} FPS");
     }
 }
 
@@ -129,43 +128,51 @@ for (int tick = 216; tick <= 250; tick++)
 Check(MathF.Abs(startled.Eye.W - sleeping.Pupil) < 0.04f, "pupil returns to normal after surprise");
 
 var anger = new EyeMotion(new Random(4));
-anger.Update(0, center, area, tracking);
-anger.Update(0.03, moved, area, tracking);
-anger.Update(0.48, moved, area, tracking);
-var secondFlick = anger.Update(0.51, center, area, tracking);
-Check(secondFlick.Pupil.W == 0, "two flicks keep the regular reaction");
-anger.Update(0.98, center, area, tracking);
-anger.Update(1.01, moved, area, tracking);
-var scowl = anger.Update(1.16, moved, area, tracking);
+var viewport = new Rectangle(-1320, -110, 1040, 560);
+var leftEdge = new Point(area.Left + 5, center.Y);
+var topEdge = new Point(center.X, area.Top);
+var rightEdge = new Point(area.Right - 1, center.Y);
+var bottomEdge = new Point(center.X, area.Bottom - 1);
+anger.Update(0, center, viewport, tracking, area);
+anger.Update(0.15, leftEdge, viewport, tracking, area);
+var twoEdges = anger.Update(0.90, topEdge, viewport, tracking, area);
+Check(twoEdges.Pupil.W == 0, "two monitor sides do not cause anger");
+anger.Update(2.14, rightEdge, viewport, tracking, area);
+var scowl = anger.Update(2.29, rightEdge, viewport, tracking, area);
 Check(scowl.Pupil.W > 0.94f && scowl.Eye.W < tracking.Pupil * 0.45f &&
-    MathF.Abs(scowl.Eye.X - EyeMotion.GazeTarget(moved, area).X) < 0.02f,
-    "three separate flicks trigger the scowl while tracking the cursor");
-scowl = anger.Update(2.98, moved, area, tracking);
+    MathF.Abs(scowl.Eye.X - EyeMotion.GazeTarget(rightEdge, viewport).X) < 0.02f,
+    "three monitor sides inside two seconds trigger the scowl while tracking the cursor");
+scowl = anger.Update(4.12, rightEdge, viewport, tracking, area);
 Check(scowl.Pupil.W > 0.99f, "anger holds for two seconds");
-for (int tick = 91; tick <= 110; tick++)
-    scowl = anger.Update(tick / 30.0, moved, area, tracking);
+for (int tick = 125; tick <= 146; tick++)
+    scowl = anger.Update(tick / 30.0, rightEdge, viewport, tracking, area);
 Check(scowl.Pupil.W < 0.02f, "anger fades after two seconds");
 
-var straightFlicks = new EyeMotion(new Random(4));
-for (int index = 0; index < 3; index++)
-{
-    var from = center + new Size(index * 170, 0);
-    straightFlicks.Update(index * 0.35, from, area, tracking);
-    var sameDirection = straightFlicks.Update(index * 0.35 + 0.03, from + new Size(170, 0), area, tracking);
-    Check(sameDirection.Pupil.W == 0 && sameDirection.Eye.W < tracking.Pupil - 0.10f,
-        "three deliberate flicks in one direction constrict the pupil without anger");
-}
+var edges = new EyeMotion(new Random(4));
+edges.Update(0, center, viewport, tracking, area);
+edges.Update(0.15, new Point(area.Left, area.Top), viewport, tracking, area);
+edges.Update(0.30, new Point(viewport.Left, center.Y), viewport, tracking, area);
+edges.Update(0.45, rightEdge, viewport, tracking, area);
+edges.Update(0.60, new Point(area.Right, center.Y), viewport, tracking, area);
+edges.Update(0.75, rightEdge, viewport, tracking, area);
+Check(edges.Update(0.90, bottomEdge, viewport, tracking, area).Pupil.W == 0,
+    "corners, the window border, repeated sides and points outside the monitor do not add another side");
+Check(edges.Update(1.05, leftEdge, viewport, tracking, area).Pupil.W > 0,
+    "a third distinct side counts after invalid and repeated contacts");
 
-var slowFlicks = new EyeMotion(new Random(4));
-slowFlicks.Update(0, center, area, tracking);
-for (int index = 0; index < 3; index++)
-{
-    var from = index == 1 ? moved : center;
-    var to = index == 1 ? center : moved;
-    slowFlicks.Update(index * 1.1 + 0.01, from, area, tracking);
-    Check(slowFlicks.Update(index * 1.1 + 0.04, to, area, tracking).Pupil.W == 0,
-        "flicks spaced outside the two-second window do not trigger anger");
-}
+var slowEdges = new EyeMotion(new Random(4));
+slowEdges.Update(0, center, area, tracking);
+slowEdges.Update(0.2, leftEdge, area, tracking);
+slowEdges.Update(0.95, topEdge, area, tracking);
+Check(slowEdges.Update(2.21, rightEdge, area, tracking).Pupil.W == 0, "the oldest edge contact expires after two seconds");
+Check(slowEdges.Update(2.26, bottomEdge, area, tracking).Pupil.W > 0, "three recent contacts still count after an old one expires");
+
+var reducedEdges = new EyeMotion(new Random(4));
+reducedEdges.Update(0, center, area, reducedSleep);
+reducedEdges.Update(0.2, leftEdge, area, reducedSleep);
+reducedEdges.Update(0.4, topEdge, area, reducedSleep);
+Check(reducedEdges.Update(0.6, rightEdge, area, reducedSleep).Pupil.W == 0,
+    "reduced motion disables the monitor-edge reaction");
 
 var stare = new EyeMotion(new Random(4));
 var active = tracking with { AutoBlink = true, MicroMovements = true, IdleSeconds = 0 };

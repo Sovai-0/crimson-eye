@@ -102,7 +102,7 @@ internal sealed class EyeWindow : Form
             renderer = new Renderer(renderHandle);
         }
         var frame = eye.Update(now, EyeMotion.ReadCursor(), panel.RectangleToScreen(panel.ClientRectangle),
-            settings.Eye, settings.Style);
+            settings.Eye, settings.Style, Screen.FromHandle(Handle).Bounds);
         try
         {
             renderer.Draw(panel.ClientSize, frame);

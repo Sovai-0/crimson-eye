@@ -18,7 +18,10 @@ internal sealed class EyeMotion
     private const float TurnCosine = 0.35f;
     private const double PupilTremorLength = 1.05;
     private const double StareLength = 5;
+    private const double EdgeWindow = 2;
+    private const int EdgeMargin = 8;
     private readonly Random random;
+    private readonly double[] edgeTouches = new double[4];
     private Vector2 gaze;
     private Vector2 pupilAim;
     private Vector2 lastVelocity;
@@ -38,7 +41,8 @@ internal sealed class EyeMotion
     private double expressionUntil;
     private double nextStare;
     private double recentFlick = double.NegativeInfinity;
-    private double olderFlick = double.NegativeInfinity;
+    private Rectangle edgeMonitor;
+    private int lastEdge = -1;
     private float angryLid;
     private float openness = 1;
     private float pupil = 0.4f;
@@ -61,7 +65,7 @@ internal sealed class EyeMotion
         return relative * new Vector2(0.285f, 0.167f);
     }
 
-    public Frame Update(double now, Point? cursor, Rectangle area, EyeOptions options)
+    public Frame Update(double now, Point? cursor, Rectangle area, EyeOptions options, Rectangle? monitor = null)
     {
         double sampleInterval = now - (lastTime ?? now);
         float delta = (float)Math.Clamp(sampleInterval, 0, 0.15);
@@ -76,11 +80,14 @@ internal sealed class EyeMotion
         if (now >= expressionUntil || options.ReducedMotion)
             expression = Expression.Neutral;
         if (options.ReducedMotion)
-            olderFlick = recentFlick = double.NegativeInfinity;
+            recentFlick = double.NegativeInfinity;
+
+        bool continuousSample = sampleInterval is > 0 and <= 0.12;
+        TrackScreenEdges(now, cursor, monitor ?? area, options.ReducedMotion || sampleInterval <= 0);
 
         if (cursor is Point mouse && lastCursor is Point previous && previous != mouse)
         {
-            if (!options.ReducedMotion && sampleInterval is > 0 and <= 0.12)
+            if (!options.ReducedMotion && continuousSample)
                 ReactToMovement(now, (float)sampleInterval, now - lastMovement,
                     new Vector2(mouse.X - previous.X, mouse.Y - previous.Y), options.IdleSeconds);
             else
@@ -196,7 +203,8 @@ internal sealed class EyeMotion
                 expression = Expression.Stare;
                 expressionUntil = now + StareLength;
                 nextStare = expressionUntil + StareDelay();
-                olderFlick = recentFlick = double.NegativeInfinity;
+                recentFlick = double.NegativeInfinity;
+                Array.Fill(edgeTouches, double.NegativeInfinity);
             }
             return;
         }
@@ -205,14 +213,6 @@ internal sealed class EyeMotion
         if (expression is Expression.Anger or Expression.Stare)
             return;
         lastFlickDirection = direction;
-        if (newDirection && now - olderFlick <= 2)
-        {
-            expression = Expression.Anger;
-            expressionUntil = now + 2;
-            olderFlick = recentFlick = double.NegativeInfinity;
-            return;
-        }
-        olderFlick = newDirection ? recentFlick : double.NegativeInfinity;
         recentFlick = now;
 
         if (stillTime >= 5)
@@ -227,6 +227,50 @@ internal sealed class EyeMotion
         squintUntil = now + 0.40;
         constrictionAt = now;
         constrictionStrength = Math.Clamp(0.22f + 0.18f * (distance / threshold - 1), 0, 0.40f);
+    }
+
+    private void TrackScreenEdges(double now, Point? cursor, Rectangle monitor, bool reset)
+    {
+        int edge = cursor is Point position && monitor.Contains(position) ? ScreenEdge(position, monitor) : -1;
+        if (reset || monitor != edgeMonitor || !cursor.HasValue)
+        {
+            Array.Fill(edgeTouches, double.NegativeInfinity);
+            edgeMonitor = monitor;
+        }
+        else if (edge >= 0 && edge != lastEdge && expression is not (Expression.Anger or Expression.Stare))
+        {
+            edgeTouches[edge] = now;
+            int touched = 0;
+            foreach (double time in edgeTouches)
+                if (now - time <= EdgeWindow)
+                    touched++;
+
+            if (touched >= 3)
+            {
+                expression = Expression.Anger;
+                expressionUntil = now + 2;
+                Array.Fill(edgeTouches, double.NegativeInfinity);
+            }
+        }
+        lastEdge = edge;
+    }
+
+    private static int ScreenEdge(Point cursor, Rectangle monitor)
+    {
+        bool left = cursor.X - monitor.Left < EdgeMargin;
+        bool right = monitor.Right - 1 - cursor.X < EdgeMargin;
+        bool top = cursor.Y - monitor.Top < EdgeMargin;
+        bool bottom = monitor.Bottom - 1 - cursor.Y < EdgeMargin;
+        // Require a single side so diagonal corner touches cannot count twice.
+        if ((left || right) && (top || bottom))
+            return -1;
+        if (left)
+            return 0;
+        if (right)
+            return 1;
+        if (top)
+            return 2;
+        return bottom ? 3 : -1;
     }
 
     private double BlinkInterval() => 3 + random.NextDouble() * 5;

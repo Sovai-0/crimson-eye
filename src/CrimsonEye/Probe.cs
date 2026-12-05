@@ -170,7 +170,14 @@ internal static class Probe
         var side = center + new Size(size.Width / 5, size.Height / 5);
         var options = new EyeOptions(Pupil: 0.56f, AutoBlink: false);
         var crimson = VisualStyle.Presets[0];
-        renderer.Draw(size, scene.Update(0, center, area, options, crimson), Path.ChangeExtension(report, ".calm.png"));
+        var calm = scene.Update(0, center, area, options, crimson);
+        renderer.Draw(size, calm, Path.ChangeExtension(report, ".calm.png"));
+        calm.View.W = 0.30f;
+        renderer.Draw(size, calm, Path.ChangeExtension(report, ".density30.png"));
+        calm.View.W = 1;
+        renderer.Draw(size, calm, Path.ChangeExtension(report, ".density100.png"));
+        calm.Ascii.X = 0;
+        renderer.Draw(size, calm, Path.ChangeExtension(report, ".iris-raw.png"));
         scene.Update(1 / 30.0, side, area, options, crimson);
         renderer.Draw(size, scene.Update(0.12, side, area, options, crimson), Path.ChangeExtension(report, ".flick.png"));
         for (var tick = 4; tick < 40; tick++)
@@ -192,10 +199,9 @@ internal static class Probe
         motion.Update(5.03, center, area, options);
         Capture(5.19, center, "surprise");
 
-        motion.Update(5.48, center, area, options);
-        motion.Update(5.51, side, area, options);
-        motion.Update(5.98, side, area, options);
-        motion.Update(6.01, center, area, options);
+        motion.Update(5.51, new Point(area.Left, center.Y), area, options);
+        motion.Update(5.76, new Point(center.X, area.Top), area, options);
+        motion.Update(6.01, new Point(area.Right - 1, center.Y), area, options);
         Capture(6.17, center, "anger");
 
         motion.Update(90, center, area, options);

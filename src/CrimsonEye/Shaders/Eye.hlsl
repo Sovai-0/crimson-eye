@@ -252,10 +252,13 @@ float4 DrawAscii(float4 pixel : SV_Position) : SV_Target
 {
     if (ascii.x <= 0.5)
         return float4(sampleScene(pixel.xy), 1);
-    float2 cell = (pixel.xy - view.xy * 0.5) / grid.zw;
-    int2 index = int2(floor(cell) + grid.xy);
-    float4 ink = glyphCells.Load(int3(index, 0));
-    int2 texel = min(int2(frac(cell) * float2(12, 20)), int2(11, 19));
+    float2 gridPixel = pixel.xy - view.xy * 0.5 + grid.xy * grid.zw;
+    // Pixel centers are spaced in half-pixel steps relative to the grid. Keep exact boundaries in the next cell.
+    float2 cell = floor((gridPixel + 0.125) / grid.zw);
+    float2 localPixel = gridPixel - cell * grid.zw;
+    float4 ink = glyphCells.Load(int3(int2(cell), 0));
+    // Divide the local position so atlas sampling does not depend on the position of the whole cell.
+    int2 texel = int2(localPixel * float2(12, 20) / grid.zw + 0.001);
     float mask = atlas.Load(int3(texel + int2((int)round(ink.a * 255) * 12, 0), 0));
     return float4(ink.rgb * mask, 1);
 }
