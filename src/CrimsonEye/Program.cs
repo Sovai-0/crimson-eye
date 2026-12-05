@@ -16,7 +16,21 @@ internal static class Program
             if (args.Length == 2 && args[0] == "--probe-settings")
                 return Probe.RunSettings(args[1]);
 
-            using var window = new EyeWindow(new SettingsStore());
+            if (args is ["--wallpaper-worker", var prefix, var owner, var path] && int.TryParse(owner, out int process))
+                return WallpaperWorker.Run(prefix, process, path);
+            if (args is ["--probe-wallpaper-switch", var report])
+                return Probe.RunWallpaperSwitch(report);
+
+            using var instance = new Mutex(initiallyOwned: true, "Local\\CrimsonEye.Controller", out bool onlyInstance);
+            if (!onlyInstance)
+                return 0;
+            var store = new SettingsStore();
+            bool startup = args is ["--startup-wallpaper"];
+            if (startup && !store.Load().Wallpaper.AutoStart)
+                return 0;
+            using var window = new EyeWindow(store);
+            if (startup)
+                window.Shown += (_, _) => window.StartWallpaper();
             Application.Run(window);
             return 0;
         }
@@ -24,7 +38,7 @@ internal static class Program
         {
             if (args.Length == 2 && args[0].StartsWith("--probe-", StringComparison.Ordinal))
                 File.WriteAllText(args[1], error.ToString());
-            else
+            else if (args is not ["--wallpaper-worker", ..])
                 MessageBox.Show(error.Message, "Crimson Eye", MessageBoxButtons.OK, MessageBoxIcon.Error);
             return 1;
         }

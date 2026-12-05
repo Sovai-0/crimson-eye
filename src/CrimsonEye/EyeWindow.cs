@@ -12,6 +12,9 @@ internal sealed class EyeWindow : Form
     private readonly Surface panel = new();
     private readonly NotifyIcon tray = new();
     private readonly System.Windows.Forms.Timer saveTimer = new() { Interval = 450 };
+    private readonly System.Windows.Forms.Timer wallpaperTimer = new() { Interval = 150 };
+    private WallpaperProcess? wallpaper;
+    private bool wallpaperActive;
     private Renderer? renderer;
     private nint renderHandle;
     private SettingsWindow? settingsWindow;
@@ -50,6 +53,7 @@ internal sealed class EyeWindow : Form
         };
         Controls.Add(panel);
         Controls.Add(menu);
+        menu.Items.Add("Сделать обоями", null, (_, _) => StartWallpaper());
         menu.Items.Add("Настройки", null, (_, _) => OpenSettings());
         var viewing = new ToolStripMenuItem("Окно");
         viewing.DropDownItems.Add("Обычное", null, (_, _) => SetMode(WindowMode.Windowed));
@@ -61,6 +65,7 @@ internal sealed class EyeWindow : Form
         tray.Icon = Icon;
         tray.Text = "Crimson Eye";
         tray.ContextMenuStrip = new ContextMenuStrip();
+        tray.ContextMenuStrip.Items.Add("Сделать обоями", null, (_, _) => StartWallpaper());
         tray.ContextMenuStrip.Items.Add("Показать окно", null, (_, _) => ShowPreview());
         tray.ContextMenuStrip.Items.Add("Настройки", null, (_, _) => OpenSettings());
         tray.ContextMenuStrip.Items.Add("Обычное окно", null, (_, _) => { SetMode(WindowMode.Windowed); ShowPreview(); });
@@ -73,6 +78,7 @@ internal sealed class EyeWindow : Form
         ApplyWindowSettings();
         ticker.Frame += DrawFrame;
         saveTimer.Tick += (_, _) => FlushSettings();
+        wallpaperTimer.Tick += (_, _) => WatchWallpaper();
         VisibleChanged += (_, _) => SyncRendering();
         Resize += (_, _) => { RememberWindow(); SyncRendering(); };
         Move += (_, _) => RememberWindow();
@@ -115,13 +121,61 @@ internal sealed class EyeWindow : Form
         }
     }
 
-    private void ShowPreview()
+    internal void ShowPreview()
     {
+        StopWallpaper();
         Show();
         if (WindowState == FormWindowState.Minimized)
             WindowState = FormWindowState.Normal;
         Activate();
     }
+
+    internal bool WallpaperActive => wallpaperActive;
+
+    internal void StartWallpaper()
+    {
+        if (wallpaper is not null || !FlushSettings())
+            return;
+
+        try
+        {
+            wallpaper = new WallpaperProcess(store);
+            wallpaperTimer.Start();
+        }
+        catch (Exception error) when (error is System.ComponentModel.Win32Exception or InvalidOperationException or IOException)
+        {
+            ReportWallpaperError();
+        }
+    }
+
+    private void WatchWallpaper()
+    {
+        if (wallpaper!.Exited || wallpaper.TimedOut)
+        {
+            StopWallpaper();
+            ReportWallpaperError();
+            ShowPreview();
+        }
+        else if (!wallpaperActive && wallpaper.Ready)
+        {
+            wallpaperActive = true;
+            Hide();
+            renderer?.Dispose();
+            renderer = null;
+        }
+    }
+
+    private void StopWallpaper()
+    {
+        wallpaperTimer.Stop();
+        var previous = wallpaper;
+        wallpaper = null;
+        wallpaperActive = false;
+        previous?.Dispose();
+    }
+
+    private void ReportWallpaperError() => tray.ShowBalloonTip(4500, "Crimson Eye",
+        "Не удалось запустить обои на рабочем столе Explorer.", ToolTipIcon.Warning);
 
     private void OpenSettings()
     {
@@ -142,6 +196,19 @@ internal sealed class EyeWindow : Form
 
     private void ApplySettings(AppSettings current)
     {
+        if (current.Wallpaper.AutoStart != settings.Wallpaper.AutoStart)
+        {
+            try
+            {
+                WallpaperProcess.SetAutoStart(current.Wallpaper.AutoStart);
+            }
+            catch (Exception error) when (error is UnauthorizedAccessException or IOException or System.Security.SecurityException)
+            {
+                current = current with { Wallpaper = current.Wallpaper with { AutoStart = settings.Wallpaper.AutoStart } };
+                settingsWindow?.RefreshSettings(current);
+                tray.ShowBalloonTip(4000, "Crimson Eye", "Windows отклонила изменение автозапуска.", ToolTipIcon.Warning);
+            }
+        }
         settings = (current with { Window = current.Window with { Placement = Placement.FromRectangle(windowBounds) } }).Validated();
         ApplyWindowSettings();
         ScheduleSave();
@@ -200,7 +267,7 @@ internal sealed class EyeWindow : Form
         saveTimer.Start();
     }
 
-    private void FlushSettings()
+    private bool FlushSettings()
     {
         saveTimer.Stop();
         settings = settings with { Window = settings.Window with { Placement = Placement.FromRectangle(windowBounds) } };
@@ -215,6 +282,7 @@ internal sealed class EyeWindow : Form
                 tray.ShowBalloonTip(4000, "Crimson Eye", "Не удалось сохранить настройки.", ToolTipIcon.Warning);
             saveFailed = true;
         }
+        return !saveFailed;
     }
 
     protected override void OnFormClosing(FormClosingEventArgs e)
@@ -228,6 +296,8 @@ internal sealed class EyeWindow : Form
         if (disposing && !disposed)
         {
             disposed = true;
+            StopWallpaper();
+            wallpaperTimer.Dispose();
             ticker.Dispose();
             saveTimer.Dispose();
             settingsWindow?.Dispose();

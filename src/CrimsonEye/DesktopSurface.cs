@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using System.Runtime.InteropServices;
+using System.Drawing;
 
 namespace CrimsonEye;
 
@@ -119,13 +120,21 @@ internal sealed class DesktopSurface : NativeWindow, IDisposable
     }
 
 
+    public Size ClientSize
+    {
+        get
+        {
+            if (!GetClientRect(Handle, out var client))
+                throw new Win32Exception();
+            return new Size(client.Right, client.Bottom);
+        }
+    }
+
     public void Place(Rectangle bounds)
     {
-        var point = new Point(bounds.X, bounds.Y);
-        // Map the physical screen point to the parent's client origin.
-        GetWindowRect(parent, out var parentBounds);
-        point.Offset(-parentBounds.Left, -parentBounds.Top);
-        if (!SetWindowPos(Handle, shellView, point.X, point.Y, bounds.Width, bounds.Height, 0x10 | 0x40))
+        var origin = Point.Empty;
+        if (!ClientToScreen(parent, ref origin) ||
+            !SetWindowPos(Handle, shellView, bounds.X - origin.X, bounds.Y - origin.Y, bounds.Width, bounds.Height, 0x10 | 0x40))
             throw new Win32Exception();
     }
 
@@ -169,7 +178,8 @@ internal sealed class DesktopSurface : NativeWindow, IDisposable
     [DllImport("user32.dll", EntryPoint = "SetWindowLongPtrW", SetLastError = true)]
     private static extern nint SetWindowLongPtr(nint window, int index, nint value);
     [DllImport("user32.dll")] private static extern bool IsWindow(nint window);
-    [DllImport("user32.dll")] private static extern bool GetWindowRect(nint window, out NativeRect rect);
+    [DllImport("user32.dll", SetLastError = true)] private static extern bool GetClientRect(nint window, out NativeRect rect);
+    [DllImport("user32.dll", SetLastError = true)] private static extern bool ClientToScreen(nint window, ref Point point);
     [DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW")]
     private static extern nint GetWindowLongPtr(nint window, int index);
     [DllImport("user32.dll")] private static extern nint GetWindowDpiAwarenessContext(nint window);

@@ -14,7 +14,7 @@ internal static class Probe
         window.Show();
         Application.DoEvents();
         window.Size = new Size(820, 520);
-        window.MainMenuStrip!.Items[0].PerformClick();
+        window.MainMenuStrip!.Items[1].PerformClick();
         var controls = Application.OpenForms.OfType<SettingsWindow>().Single();
         var tabs = controls.Controls.OfType<TabControl>().Single();
         var layout = tabs.TabPages[0].Controls.OfType<TableLayoutPanel>().Single();
@@ -27,7 +27,7 @@ internal static class Probe
             Application.DoEvents();
             Thread.Sleep(5);
         }
-        var windowMenu = (ToolStripMenuItem)window.MainMenuStrip.Items[1];
+        var windowMenu = (ToolStripMenuItem)window.MainMenuStrip.Items[2];
         windowMenu.DropDownItems[2].PerformClick();
         bool fullscreen = window.FormBorderStyle == FormBorderStyle.None &&
             window.Bounds == Screen.FromControl(window).Bounds;
@@ -39,6 +39,28 @@ internal static class Probe
             settings.CustomPreset?.Palette == Palette.Blood && settings.Window.Mode == WindowMode.Windowed;
         File.WriteAllText(report, $"Settings restored: {passed}\nFullscreen: {fullscreen}\nWidth: {settings.Window.Placement?.Width}\nPreset: {settings.CustomPreset?.Palette}\n");
         return passed ? 0 : 1;
+    }
+
+    public static int RunWallpaperSwitch(string report)
+    {
+        var folder = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(report))!, "probe-wallpaper");
+        var store = new SettingsStore(folder);
+        store.Save(new AppSettings());
+        using var window = new EyeWindow(store);
+        window.Show();
+        window.StartWallpaper();
+        var watch = Stopwatch.StartNew();
+        while (watch.Elapsed.TotalSeconds < 12 && !window.WallpaperActive)
+        {
+            Application.DoEvents();
+            Thread.Sleep(8);
+        }
+        bool first = window.WallpaperActive && !window.Visible;
+        window.ShowPreview();
+        bool restored = !window.WallpaperActive && window.Visible;
+        window.Close();
+        File.WriteAllText(report, $"Wallpaper worker presented under Explorer: {first}\nWindow restored and worker stopped: {restored}\n");
+        return first && restored ? 0 : 1;
     }
 
     public static int Run(bool wallpaper, string report)
