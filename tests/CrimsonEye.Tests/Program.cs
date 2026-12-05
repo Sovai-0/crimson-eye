@@ -80,6 +80,69 @@ var relaxed = reduced.Update(1 / 30.0, moved, area, tracking with { ReducedMotio
 Check(relaxed.Pupil == Vector4.Zero && MathF.Abs(relaxed.Eye.W - tracking.Pupil) < 0.001f,
     "reduced motion suppresses pupil jitter and contraction");
 
+var surprise = new EyeMotion(new Random(4));
+var sleeping = tracking with { IdleSeconds = 5 };
+for (int tick = 0; tick <= 210; tick++)
+    surprise.Update(tick / 30.0, center, area, sleeping);
+Check(surprise.State == LidState.Closed, "eye sleeps before the surprise wake-up");
+surprise.Update(211 / 30.0, moved, area, sleeping);
+var startled = surprise.Update(215 / 30.0, moved, area, sleeping);
+Check(startled.Pupil.Z > 0.9f && startled.Eye.Z > 0.95f && startled.Eye.W > tracking.Pupil + 0.18f,
+    "a flick after stillness wakes the eye wide open with a larger pupil");
+for (int tick = 216; tick <= 240; tick++)
+    startled = surprise.Update(tick / 30.0, moved, area, sleeping);
+Check(startled.Pupil.Z < 0.07f, "surprise settles after half a second");
+
+var anger = new EyeMotion(new Random(4));
+anger.Update(0, center, area, tracking);
+anger.Update(0.03, moved, area, tracking);
+anger.Update(0.48, moved, area, tracking);
+var secondFlick = anger.Update(0.51, center, area, tracking);
+Check(secondFlick.Pupil.W == 0, "two flicks keep the regular reaction");
+anger.Update(0.98, center, area, tracking);
+anger.Update(1.01, moved, area, tracking);
+var scowl = anger.Update(1.16, moved, area, tracking);
+Check(scowl.Pupil.W > 0.94f && scowl.Eye.W < tracking.Pupil * 0.45f &&
+    MathF.Abs(scowl.Eye.X - EyeMotion.GazeTarget(moved, area).X) < 0.02f,
+    "three separate flicks trigger the scowl while tracking the cursor");
+scowl = anger.Update(2.98, moved, area, tracking);
+Check(scowl.Pupil.W > 0.99f, "anger holds for two seconds");
+for (int tick = 91; tick <= 110; tick++)
+    scowl = anger.Update(tick / 30.0, moved, area, tracking);
+Check(scowl.Pupil.W < 0.02f, "anger fades after two seconds");
+
+var slowFlicks = new EyeMotion(new Random(4));
+slowFlicks.Update(0, center, area, tracking);
+for (int index = 0; index < 3; index++)
+{
+    var from = index == 1 ? moved : center;
+    var to = index == 1 ? center : moved;
+    slowFlicks.Update(index * 1.1 + 0.01, from, area, tracking);
+    Check(slowFlicks.Update(index * 1.1 + 0.04, to, area, tracking).Pupil.W == 0,
+        "flicks spaced outside the two-second window do not trigger anger");
+}
+
+var stare = new EyeMotion(new Random(4));
+var active = tracking with { AutoBlink = true, MicroMovements = true, IdleSeconds = 0 };
+stare.Update(0, moved, area, active);
+var waiting = stare.Update(90, moved, area, active);
+Check(waiting.Eye.X > 0.10f, "a stationary mouse does not trigger a stare when the timer is ready");
+var continued = moved + new Size(10, 0);
+double stareStart = 90 + 1 / 30.0;
+stare.Update(stareStart, continued, area, active);
+for (int tick = 1; tick < 150; tick++)
+{
+    var glance = stare.Update(stareStart + tick / 30.0, tick < 65 ? continued : center - new Size(220, 190), area, active);
+    if (tick >= 7)
+        Check(MathF.Abs(glance.Eye.X) < 0.001f && MathF.Abs(glance.Eye.Y) < 0.001f &&
+            glance.Eye.Z > 0.99f && glance.Eye.W < tracking.Pupil * 0.25f && glance.Pupil == Vector4.Zero,
+            "direct stare holds with a small centered pupil while the mouse moves");
+}
+var following = stare.Update(stareStart + 5, center - new Size(220, 190), area, active);
+Check(following.Eye.X < -0.025f, "cursor tracking resumes after five seconds");
+following = stare.Update(stareStart + 5.03, center - new Size(210, 190), area, active);
+Check(following.Eye.X < -0.05f, "ordinary movement cannot immediately trigger another stare");
+
 motion = new EyeMotion(new Random(3));
 bool blinked = false;
 for (int tick = 0; tick <= 1000; tick++)

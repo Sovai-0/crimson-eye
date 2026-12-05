@@ -144,6 +144,7 @@ internal static class Probe
         if (!wallpaper)
         {
             CapturePupilMotion(renderer, window.ClientSize, report);
+            CaptureExpressions(renderer, window.ClientSize, report);
             foreach (var style in VisualStyle.Presets)
             {
                 var styled = Frame.Initial(0.25f);
@@ -175,5 +176,39 @@ internal static class Probe
         for (var tick = 4; tick < 40; tick++)
             scene.Update(tick / 30.0, side, area, options, crimson);
         renderer.Draw(size, scene.Update(1.4, side, area, options, crimson), Path.ChangeExtension(report, ".settled.png"));
+    }
+
+    private static void CaptureExpressions(Renderer renderer, Size size, string report)
+    {
+        var area = new Rectangle(Point.Empty, size);
+        var center = new Point(size.Width / 2, size.Height / 2);
+        var side = center + new Size(size.Width / 5, size.Height / 5);
+        var options = new EyeOptions(Pupil: 0.25f, AutoBlink: false);
+        var crimson = VisualStyle.Presets[0];
+        var motion = new EyeMotion();
+
+        motion.Update(0, side, area, options);
+        motion.Update(5, side, area, options);
+        motion.Update(5.03, center, area, options);
+        Capture(5.19, center, "surprise");
+
+        motion.Update(5.48, center, area, options);
+        motion.Update(5.51, side, area, options);
+        motion.Update(5.98, side, area, options);
+        motion.Update(6.01, center, area, options);
+        Capture(6.17, center, "anger");
+
+        motion.Update(90, center, area, options);
+        motion.Update(90.03, side, area, options);
+        motion.Update(91, side, area, options);
+        motion.Update(91.03, side + new Size(10, 0), area, options);
+        Capture(91.4, side, "stare");
+
+        void Capture(double now, Point cursor, string name)
+        {
+            var frame = motion.Update(now, cursor, area, options);
+            crimson.Apply(ref frame, false, 0);
+            renderer.Draw(size, frame, Path.ChangeExtension(report, $".{name}.png"));
+        }
     }
 }
