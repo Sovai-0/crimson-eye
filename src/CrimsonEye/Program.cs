@@ -35,7 +35,8 @@ internal sealed class EyeWindow : Form
     private readonly Stopwatch elapsed = Stopwatch.StartNew();
     private Renderer? renderer;
     private readonly EyeMotion eye = new();
-    private float previousFrame;
+    private double nextFrame;
+    private static readonly EyeOptions Options = new();
 
     public EyeWindow()
     {
@@ -49,12 +50,11 @@ internal sealed class EyeWindow : Form
         {
             if (WindowState == FormWindowState.Minimized)
                 return;
-            float now = (float)elapsed.Elapsed.TotalSeconds;
-            float delta = now - previousFrame;
-            if (delta < 1f / 60)
+            double now = elapsed.Elapsed.TotalSeconds;
+            if (now < nextFrame)
                 return;
-            previousFrame = now;
-            renderer?.Draw(ClientSize, eye.Update(now, delta, EyeMotion.ReadCursor(), RectangleToScreen(ClientRectangle)));
+            nextFrame = Math.Max(now, nextFrame + 1.0 / 60);
+            renderer?.Draw(ClientSize, eye.Update(now, EyeMotion.ReadCursor(), RectangleToScreen(ClientRectangle), Options));
         };
     }
 

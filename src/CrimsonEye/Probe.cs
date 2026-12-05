@@ -35,6 +35,8 @@ internal static class Probe
             side.Eye.X = 0.26f;
             side.Eye.Y = 0.11f;
             renderer.Draw(window.ClientSize, side, Path.ChangeExtension(report, ".gaze.png"));
+            side.Eye.Z = 0;
+            renderer.Draw(window.ClientSize, side, Path.ChangeExtension(report, ".closed.png"));
         }
         bool attached = surface?.IsBelowIcons ?? true;
         File.WriteAllText(report, $"Mode: {(wallpaper ? "wallpaper" : "window")}\nGPU: {renderer.AdapterName}\nFrames presented: {frames}\nBelow Explorer icons: {(wallpaper ? attached.ToString() : "n/a")}\n{surface?.Placement}\n");

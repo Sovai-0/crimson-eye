@@ -41,8 +41,8 @@ float2 lids(float x, float openness)
     float peak = pow(saturate(4 * u * (1 - u)), 0.84);
     float crease = 0.143 * (u - 0.5) - 0.036 * sin(u * 3.14159);
     float upper = crease + (0.379 + 0.108 * (u - 0.5)) * peak * openness;
-    float lower = crease - (0.293 - 0.110 * (u - 0.5)) * peak * (0.76 + 0.24 * openness);
-    return lerp(float2(crease, crease), float2(lower, upper), openness < 0.4 ? min(openness * 2.5, 1) : 1);
+    float lower = crease - (0.293 - 0.110 * (u - 0.5)) * peak * openness * (1.21 - 0.21 * openness);
+    return float2(lower, upper);
 }
 
 float4 DrawEye(float4 pixel : SV_Position) : SV_Target
