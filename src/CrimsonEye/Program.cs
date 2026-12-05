@@ -34,6 +34,8 @@ internal sealed class EyeWindow : Form
     private readonly System.Windows.Forms.Timer timer = new() { Interval = 8 };
     private readonly Stopwatch elapsed = Stopwatch.StartNew();
     private Renderer? renderer;
+    private readonly EyeMotion eye = new();
+    private float previousFrame;
 
     public EyeWindow()
     {
@@ -45,8 +47,14 @@ internal sealed class EyeWindow : Form
         ResizeRedraw = false;
         timer.Tick += (_, _) =>
         {
-            if (WindowState != FormWindowState.Minimized)
-                renderer?.Draw(ClientSize, Frame.Initial((float)elapsed.Elapsed.TotalSeconds));
+            if (WindowState == FormWindowState.Minimized)
+                return;
+            float now = (float)elapsed.Elapsed.TotalSeconds;
+            float delta = now - previousFrame;
+            if (delta < 1f / 60)
+                return;
+            previousFrame = now;
+            renderer?.Draw(ClientSize, eye.Update(now, delta, EyeMotion.ReadCursor(), RectangleToScreen(ClientRectangle)));
         };
     }
 

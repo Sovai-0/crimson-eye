@@ -29,6 +29,13 @@ internal static class Probe
 
         renderer.Draw(wallpaper ? Screen.PrimaryScreen!.Bounds.Size : window.ClientSize,
             Frame.Initial(0), Path.ChangeExtension(report, ".png"));
+        if (!wallpaper)
+        {
+            var side = Frame.Initial(0);
+            side.Eye.X = 0.26f;
+            side.Eye.Y = 0.11f;
+            renderer.Draw(window.ClientSize, side, Path.ChangeExtension(report, ".gaze.png"));
+        }
         bool attached = surface?.IsBelowIcons ?? true;
         File.WriteAllText(report, $"Mode: {(wallpaper ? "wallpaper" : "window")}\nGPU: {renderer.AdapterName}\nFrames presented: {frames}\nBelow Explorer icons: {(wallpaper ? attached.ToString() : "n/a")}\n{surface?.Placement}\n");
         return attached && frames > 5 ? 0 : 1;
