@@ -9,6 +9,7 @@ $Output = [IO.Path]::GetFullPath($Output)
 New-Item -ItemType Directory -Path $Output -Force > $null
 $publish = Join-Path $Output ('pack-' + [guid]::NewGuid().ToString('N'))
 $zip = Join-Path $Output 'CrimsonEye-win-x64.zip'
+$stagedZip = "$publish.zip"
 
 Push-Location $root
 try {
@@ -24,11 +25,25 @@ try {
     Copy-Item -LiteralPath (Join-Path $dotnetHome 'LICENSE.txt') -Destination (Join-Path $publish 'licenses/dotnet-LICENSE.txt')
     Copy-Item -LiteralPath (Join-Path $dotnetHome 'ThirdPartyNotices.txt') -Destination (Join-Path $publish 'licenses/dotnet-ThirdPartyNotices.txt')
 
-    & tar.exe -caf $zip -C $publish .
-    if ($LASTEXITCODE) { throw 'Could not package Crimson Eye.' }
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    [IO.Compression.ZipFile]::CreateFromDirectory($publish, $stagedZip, [IO.Compression.CompressionLevel]::Optimal, $false)
+    $archive = [IO.Compression.ZipFile]::OpenRead($stagedZip)
+    try {
+        # Explorer's compressed folders cannot read the archive root if it is stored as "./".
+        if (-not $archive.GetEntry('CrimsonEye.exe') -or ($archive.Entries.FullName -match '^[.]/')) {
+            throw 'Expected CrimsonEye.exe and canonical entry names at the ZIP root.'
+        }
+    }
+    finally {
+        $archive.Dispose()
+    }
+    Move-Item -LiteralPath $stagedZip -Destination $zip -Force
     Write-Output $zip
     Get-FileHash -Algorithm SHA256 -LiteralPath $zip
 }
 finally {
     Pop-Location
+    if (Test-Path -LiteralPath $stagedZip) {
+        Remove-Item -LiteralPath $stagedZip
+    }
 }

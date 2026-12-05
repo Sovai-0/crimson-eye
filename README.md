@@ -1,4 +1,4 @@
-# Crimson Eye 1.0
+# Crimson Eye 1.0.1
 
 Процедурный ASCII-глаз для Windows 11. Работает в окне и как анимированные обои под значками рабочего стола. За взгляд, моргание, слёзы и помехи отвечают движение мыши и таймеры.
 
@@ -6,7 +6,7 @@
 
 ## Запуск
 
-1. Скачай `CrimsonEye-win-x64.zip` из [GitHub Releases](https://github.com/Sovai-0/crimson-eye/releases/latest) и распакуй архив.
+1. Скачай `CrimsonEye-win-x64.zip` из [GitHub Releases](https://github.com/Sovai-0/crimson-eye/releases/latest) и выбери **Извлечь все** в Проводнике.
 2. Запусти `CrimsonEye.exe`. Для работы нужны Windows 11 x64 и видеодрайвер с Direct3D 11. Среда .NET уже в архиве.
 3. Выбери **Сделать обоями** в меню окна. Монитор и автозапуск настраиваются во вкладке **Обои**. Вернуться к окну или завершить приложение можно через значок Crimson Eye в трее.
 
