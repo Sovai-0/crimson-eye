@@ -59,6 +59,7 @@ internal sealed class Renderer : IDisposable
     private ID3D11RenderTargetView? glyphTarget;
     private Size size;
     private Size sceneSize;
+    private bool disposed;
     public string AdapterName { get; }
 
     public Renderer(nint window)
@@ -232,6 +233,9 @@ internal sealed class Renderer : IDisposable
 
     public void Dispose()
     {
+        if (disposed)
+            return;
+        disposed = true;
         context.ClearState();
         ReleaseTargets();
         atlasView?.Dispose();

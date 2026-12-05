@@ -40,7 +40,26 @@ var faded = Frame.Initial(2.5f);
 tears.Update(2.5, tearOptions with { Enabled = false }, false, ref faded);
 Check(faded.Drops[0] == Vector4.Zero, "drops expire");
 Check(VisualStyle.Presets.Length == 6 && VisualStyle.Presets.All(preset => preset.Ascii), "all presets load");
-Console.WriteLine("Eye animation, tear and preset checks passed.");
+var folder = Path.Combine(Path.GetTempPath(), "CrimsonEye.Tests." + Guid.NewGuid().ToString("N"));
+var store = new SettingsStore(folder);
+try
+{
+    Check(store.Load().Eye.IdleSeconds == 120, "missing configuration falls back to defaults");
+    var saved = new AppSettings { Style = VisualStyle.Presets[4], Window = new WindowOptions(Fps: 200) };
+    store.Save(saved);
+    var loaded = store.Load();
+    Check(loaded.Style.Palette == Palette.Blood && loaded.Window.Fps == 144, "settings round trip and clamp");
+    File.WriteAllText(store.FilePath, "{missing");
+    Check(store.Load().Style.Palette == Palette.Crimson, "broken JSON falls back to defaults");
+}
+finally
+{
+    if (File.Exists(store.FilePath))
+        File.Delete(store.FilePath);
+    if (Directory.Exists(folder))
+        Directory.Delete(folder);
+}
+Console.WriteLine("Eye animation, tear, preset and configuration checks passed.");
 
 void Check(bool passed, string name)
 {

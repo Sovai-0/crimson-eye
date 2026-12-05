@@ -5,6 +5,42 @@ namespace CrimsonEye;
 
 internal static class Probe
 {
+    public static int RunSettings(string report)
+    {
+        var folder = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(report))!, "probe-settings");
+        var store = new SettingsStore(folder);
+        store.Save(new AppSettings());
+        using var window = new EyeWindow(store);
+        window.Show();
+        Application.DoEvents();
+        window.Size = new Size(820, 520);
+        window.MainMenuStrip!.Items[0].PerformClick();
+        var controls = Application.OpenForms.OfType<SettingsWindow>().Single();
+        var tabs = controls.Controls.OfType<TabControl>().Single();
+        var layout = tabs.TabPages[0].Controls.OfType<TableLayoutPanel>().Single();
+        layout.Controls.OfType<ComboBox>().Single().SelectedIndex = 4;
+        layout.Controls.OfType<Button>().Single(button => button.Text == "Сохранить свой пресет").PerformClick();
+        var sizes = new Stopwatch();
+        sizes.Start();
+        while (sizes.Elapsed.TotalMilliseconds < 450)
+        {
+            Application.DoEvents();
+            Thread.Sleep(5);
+        }
+        var windowMenu = (ToolStripMenuItem)window.MainMenuStrip.Items[1];
+        windowMenu.DropDownItems[2].PerformClick();
+        bool fullscreen = window.FormBorderStyle == FormBorderStyle.None &&
+            window.Bounds == Screen.FromControl(window).Bounds;
+        windowMenu.DropDownItems[0].PerformClick();
+        controls.Close();
+        window.Close();
+        var settings = store.Load();
+        bool passed = fullscreen && settings.Window.Placement?.Width == 820 &&
+            settings.CustomPreset?.Palette == Palette.Blood && settings.Window.Mode == WindowMode.Windowed;
+        File.WriteAllText(report, $"Settings restored: {passed}\nFullscreen: {fullscreen}\nWidth: {settings.Window.Placement?.Width}\nPreset: {settings.CustomPreset?.Palette}\n");
+        return passed ? 0 : 1;
+    }
+
     public static int Run(bool wallpaper, string report)
     {
         using var window = new Form { Text = "Crimson Eye — проверка", ClientSize = new Size(1000, 650),
