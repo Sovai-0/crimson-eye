@@ -59,6 +59,31 @@ foreach (int fps in new[] { 30, 60 })
     var normal = ordinary.Update(1.0 / fps, center + new Size(1800 / fps, 0), area, tracking);
     Check(normal.Eye.X > 0 && ordinary.State == LidState.Open &&
         MathF.Abs(normal.Eye.W - tracking.Pupil) < 0.008f, $"ordinary cursor movement still tracks at {fps} FPS");
+
+    var sweep = new EyeMotion(new Random(4));
+    var pointer = center;
+    sweep.Update(0, pointer, area, tracking);
+    for (int tick = 1; tick <= 24; tick++)
+    {
+        int speed = Math.Min(3400, 900 + tick * 220);
+        pointer.X += speed / fps;
+        var gradual = sweep.Update(tick / (double)fps, pointer, area, tracking);
+        Check(sweep.State == LidState.Open && gradual.Eye.W > tracking.Pupil - 0.005f,
+            $"a smooth acceleration above the flick speed stays neutral at {fps} FPS");
+    }
+
+    var zigzag = new EyeMotion(new Random(4));
+    pointer = center;
+    zigzag.Update(0, pointer, area, tracking);
+    int leg = fps / 6;
+    int step = 3300 / fps;
+    for (int tick = 1; tick <= leg * 3; tick++)
+    {
+        pointer.Offset(tick <= leg ? step : 0, tick <= leg ? 0 : tick <= 2 * leg ? step : -step);
+        var turned = zigzag.Update(tick / (double)fps, pointer, area, tracking);
+        Check((turned.Pupil.W > 0) == (tick > leg * 2),
+            $"fast perpendicular turns and reversals trigger anger without a pause at {fps} FPS");
+    }
 }
 
 var sustained = new EyeMotion(new Random(4));
@@ -81,17 +106,27 @@ Check(relaxed.Pupil == Vector4.Zero && MathF.Abs(relaxed.Eye.W - tracking.Pupil)
     "reduced motion suppresses pupil jitter and contraction");
 
 var surprise = new EyeMotion(new Random(4));
-var sleeping = tracking with { IdleSeconds = 5 };
+var normalWake = new EyeMotion(new Random(4));
+var sleeping = tracking with { IdleSeconds = 5, Pupil = 0.25f };
+var reducedSleep = sleeping with { ReducedMotion = true };
 for (int tick = 0; tick <= 210; tick++)
+{
     surprise.Update(tick / 30.0, center, area, sleeping);
+    normalWake.Update(tick / 30.0, center, area, reducedSleep);
+}
 Check(surprise.State == LidState.Closed, "eye sleeps before the surprise wake-up");
-surprise.Update(211 / 30.0, moved, area, sleeping);
-var startled = surprise.Update(215 / 30.0, moved, area, sleeping);
-Check(startled.Pupil.Z > 0.9f && startled.Eye.Z > 0.95f && startled.Eye.W > tracking.Pupil + 0.18f,
-    "a flick after stillness wakes the eye wide open with a larger pupil");
-for (int tick = 216; tick <= 240; tick++)
+Frame startled = default;
+for (int tick = 211; tick <= 215; tick++)
+{
     startled = surprise.Update(tick / 30.0, moved, area, sleeping);
-Check(startled.Pupil.Z < 0.07f, "surprise settles after half a second");
+    var awake = normalWake.Update(tick / 30.0, moved, area, reducedSleep);
+    Check(startled.Eye.Z == awake.Eye.Z && startled.Pupil.Z == 0 && startled.Pupil.W == 0,
+        "surprise does not change the lid shape or opening");
+}
+Check(startled.Eye.W > 0.91f, "a flick after stillness dilates the pupil close to its maximum");
+for (int tick = 216; tick <= 250; tick++)
+    startled = surprise.Update(tick / 30.0, moved, area, sleeping);
+Check(MathF.Abs(startled.Eye.W - sleeping.Pupil) < 0.04f, "pupil returns to normal after surprise");
 
 var anger = new EyeMotion(new Random(4));
 anger.Update(0, center, area, tracking);
@@ -110,6 +145,16 @@ Check(scowl.Pupil.W > 0.99f, "anger holds for two seconds");
 for (int tick = 91; tick <= 110; tick++)
     scowl = anger.Update(tick / 30.0, moved, area, tracking);
 Check(scowl.Pupil.W < 0.02f, "anger fades after two seconds");
+
+var straightFlicks = new EyeMotion(new Random(4));
+for (int index = 0; index < 3; index++)
+{
+    var from = center + new Size(index * 170, 0);
+    straightFlicks.Update(index * 0.35, from, area, tracking);
+    var sameDirection = straightFlicks.Update(index * 0.35 + 0.03, from + new Size(170, 0), area, tracking);
+    Check(sameDirection.Pupil.W == 0 && sameDirection.Eye.W < tracking.Pupil - 0.10f,
+        "three deliberate flicks in one direction constrict the pupil without anger");
+}
 
 var slowFlicks = new EyeMotion(new Random(4));
 slowFlicks.Update(0, center, area, tracking);

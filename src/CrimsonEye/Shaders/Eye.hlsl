@@ -43,15 +43,15 @@ float2 world(float2 pixels)
     return (pixels - view.xy * 0.5) * float2(1, -1) / scale;
 }
 
-float2 lids(float x, float openness, float2 expression)
+float2 lids(float x, float openness, float anger)
 {
     float u = saturate((x + 0.96) / 1.88);
     float peak = pow(saturate(4 * u * (1 - u)), 0.85);
     float crease = -0.28 * (u - 0.5) - 0.023 * sin(u * 3.14159);
     float upper = crease + (0.448 - 0.078 * (u - 0.5)) * peak * openness;
     float lower = crease - (0.354 + 0.105 * (u - 0.5)) * peak * openness * (1.21 - 0.21 * openness);
-    upper += (0.19 * expression.x - (0.20 + 0.27 * u) * expression.y) * peak * openness;
-    lower += (-0.065 * expression.x + 0.045 * expression.y) * peak * openness;
+    upper -= (0.20 + 0.27 * u) * anger * peak * openness;
+    lower += 0.045 * anger * peak * openness;
     return float2(lower, upper);
 }
 
@@ -64,7 +64,7 @@ float3 tearDrops(float2 p)
         float4 drop = drops[index];
         if (drop.z <= 0 || abs(p.x - drop.x) > 0.13)
             continue;
-        float origin = lids(drop.x, drop.w, float2(0, 0)).x - 0.018;
+        float origin = lids(drop.x, drop.w, 0).x - 0.018;
         float radius = lerp(0.010, 0.029, style.y);
         float2 q = p - float2(drop.x, origin - drop.y - radius);
         float stretch = 1.24 + 1.20 * saturate(drop.y * 4);
@@ -101,7 +101,7 @@ float4 DrawEye(float4 pixel : SV_Position) : SV_Target
     float2 p = world(pixel.xy * view.xy / ceil(view.xy * 0.5));
     if (abs(p.x) >= 1.05)
         return float4(0, 0, 0, 1);
-    float2 edges = lids(p.x, eye.z, pupilMotion.zw);
+    float2 edges = lids(p.x, eye.z, pupilMotion.w);
     float xEdge = min(p.x + 0.96, 0.92 - p.x);
     float lidDistance = min(edges.y - p.y, p.y - edges.x);
     float opening = smoothstep(-0.003, 0.005, min(xEdge, lidDistance)) * smoothstep(0.01, 0.08, eye.z);
@@ -218,7 +218,7 @@ float4 DrawCells(float4 pixel : SV_Position) : SV_Target
                      sampleScene(center + float2(inset.x, -inset.y)) +
                      sampleScene(center + float2(-inset.x, inset.y)));
     float2 p = world(center);
-    float2 edges = lids(p.x, eye.z, pupilMotion.zw);
+    float2 edges = lids(p.x, eye.z, pupilMotion.w);
     float outside = max(max(edges.x - p.y, p.y - edges.y), abs(p.x) - 0.94);
     if (style.x <= 1 && fxMore.x > 0.001 && outside > 0.02)
     {

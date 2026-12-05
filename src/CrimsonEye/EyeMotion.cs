@@ -14,11 +14,15 @@ internal sealed class EyeMotion
 
     private const double BlinkLength = 0.245;
     private const double FlickRearmDelay = 0.10;
+    private const float FlickSpeed = 2800;
+    private const float TurnCosine = 0.35f;
     private const double PupilTremorLength = 1.05;
     private const double StareLength = 5;
     private readonly Random random;
     private Vector2 gaze;
     private Vector2 pupilAim;
+    private Vector2 lastVelocity;
+    private Vector2 lastFlickDirection;
     private Point? lastCursor;
     private double? lastTime;
     private double lastMovement;
@@ -35,7 +39,7 @@ internal sealed class EyeMotion
     private double nextStare;
     private double recentFlick = double.NegativeInfinity;
     private double olderFlick = double.NegativeInfinity;
-    private Vector2 lidShape;
+    private float angryLid;
     private float openness = 1;
     private float pupil = 0.4f;
     public LidState State { get; private set; }
@@ -74,16 +78,18 @@ internal sealed class EyeMotion
         if (options.ReducedMotion)
             olderFlick = recentFlick = double.NegativeInfinity;
 
-        if (cursor is Point mouse)
+        if (cursor is Point mouse && lastCursor is Point previous && previous != mouse)
         {
-            if (lastCursor is Point previous && previous != mouse)
-            {
-                if (!options.ReducedMotion && sampleInterval is > 0 and <= 0.12)
-                    ReactToMovement(now, sampleInterval, now - lastMovement, previous, mouse, options.IdleSeconds);
-                lastMovement = now;
-            }
-            lastCursor = mouse;
+            if (!options.ReducedMotion && sampleInterval is > 0 and <= 0.12)
+                ReactToMovement(now, (float)sampleInterval, now - lastMovement,
+                    new Vector2(mouse.X - previous.X, mouse.Y - previous.Y), options.IdleSeconds);
+            else
+                lastVelocity = Vector2.Zero;
+            lastMovement = now;
         }
+        else
+            lastVelocity = Vector2.Zero;
+        lastCursor = cursor;
 
         bool staring = expression == Expression.Stare;
         bool surprised = expression == Expression.Surprise;
@@ -104,7 +110,7 @@ internal sealed class EyeMotion
 
         bool idle = !staring && options.IdleSeconds > 0 && now - lastMovement >= options.IdleSeconds;
         bool squint = expression == Expression.Neutral && !options.ReducedMotion && !idle && now < squintUntil;
-        if (!options.AutoBlink || idle || staring || surprised)
+        if (!options.AutoBlink || idle || staring)
         {
             blinkStart = double.NegativeInfinity;
             nextBlink = now + 3;
@@ -120,10 +126,9 @@ internal sealed class EyeMotion
         }
 
         float squintAmount = squint ? 0.76f : 1;
-        openness += ((idle ? 0 : squintAmount) - openness) * Damp(idle ? 3.8f : surprised ? 24 : 9, delta);
-        var lidTarget = new Vector2(surprised ? 1 : 0, angry ? 1 : 0);
-        lidShape = options.ReducedMotion ? Vector2.Zero :
-            Vector2.Lerp(lidShape, lidTarget, Damp(expression == Expression.Neutral ? 7 : 20, delta));
+        openness += ((idle ? 0 : squintAmount) - openness) * Damp(idle ? 3.8f : 9, delta);
+        angryLid = options.ReducedMotion ? 0 :
+            angryLid + ((angry ? 1 : 0) - angryLid) * Damp(angry ? 20 : 7, delta);
         double blinkAge = now - blinkStart;
         bool blinking = blinkAge >= 0 && blinkAge < BlinkLength;
         float blink = blinking ? BlinkOpen((float)blinkAge) : 1;
@@ -134,7 +139,7 @@ internal sealed class EyeMotion
             (float)Math.Clamp(1 - (flickAge - 0.13) / 0.52, 0, 1);
         float pupilTarget = expression switch
         {
-            Expression.Surprise => MathF.Min(1, options.Pupil + 0.22f),
+            Expression.Surprise => MathF.Max(options.Pupil, 0.94f),
             Expression.Anger => options.Pupil * 0.36f,
             Expression.Stare => options.Pupil * 0.23f,
             _ => Math.Clamp(options.Pupil + pupilPulse - contraction, 0, 1)
@@ -160,27 +165,33 @@ internal sealed class EyeMotion
         }
         var frame = Frame.Initial((float)now);
         frame.Eye = new Vector4(currentGaze, openness * blink, pupil);
-        frame.Pupil = new Vector4(pupilOffset, lidShape.X, lidShape.Y);
+        frame.Pupil = new Vector4(pupilOffset, 0, angryLid);
         return frame;
     }
 
-    private void ReactToMovement(double now, double sampleInterval, double stillTime, Point previous, Point cursor,
+    private void ReactToMovement(double now, float sampleInterval, double stillTime, Vector2 displacement,
         int idleSeconds)
     {
-        var distance = Vector2.Distance(new Vector2(previous.X, previous.Y), new Vector2(cursor.X, cursor.Y));
-        if (now < flickRearmAt)
-        {
-            if (distance > Math.Max(10, 1100 * sampleInterval))
-                flickRearmAt = now + FlickRearmDelay;
-            return;
-        }
+        float distance = displacement.Length();
+        float threshold = MathF.Max(34, FlickSpeed * sampleInterval);
+        bool fast = distance >= threshold;
+        var direction = fast ? displacement / distance : Vector2.Zero;
+        bool newDirection = fast && Vector2.Dot(direction, lastFlickDirection) <= TurnCosine;
+        float speed = distance / sampleInterval;
+        float previousSpeed = lastVelocity.Length();
+        bool abrupt = speed >= previousSpeed * 1.55f ||
+            Vector2.Dot(direction, lastVelocity) <= TurnCosine * previousSpeed;
+        lastVelocity = displacement / sampleInterval;
 
-        float threshold = MathF.Max(28, (float)(2150 * sampleInterval));
-        if (distance <= threshold)
+        bool stillSwiping = now < flickRearmAt;
+        bool canFlick = !stillSwiping || (newDirection && now - recentFlick >= 0.08);
+        if (!(fast && abrupt && canFlick))
         {
-            if (expression == Expression.Neutral && now >= nextStare && now >= squintUntil &&
+            if (stillSwiping && distance > MathF.Max(10, 1300 * sampleInterval))
+                flickRearmAt = now + FlickRearmDelay;
+            if (!fast && !stillSwiping && expression == Expression.Neutral && now >= nextStare && now >= squintUntil &&
                 (idleSeconds == 0 || stillTime < idleSeconds) && gaze.LengthSquared() >= 0.0081f &&
-                distance >= Math.Max(3, 180 * sampleInterval))
+                distance >= MathF.Max(3, 180 * sampleInterval))
             {
                 expression = Expression.Stare;
                 expressionUntil = now + StareLength;
@@ -193,17 +204,17 @@ internal sealed class EyeMotion
         flickRearmAt = now + FlickRearmDelay;
         if (expression is Expression.Anger or Expression.Stare)
             return;
-        if (now - olderFlick <= 2)
+        lastFlickDirection = direction;
+        if (newDirection && now - olderFlick <= 2)
         {
             expression = Expression.Anger;
             expressionUntil = now + 2;
             olderFlick = recentFlick = double.NegativeInfinity;
             return;
         }
-        olderFlick = recentFlick;
+        olderFlick = newDirection ? recentFlick : double.NegativeInfinity;
         recentFlick = now;
 
-        saccadeUntil = now + 0.135;
         if (stillTime >= 5)
         {
             expression = Expression.Surprise;
@@ -212,6 +223,7 @@ internal sealed class EyeMotion
         }
         if (expression == Expression.Surprise)
             return;
+        saccadeUntil = now + 0.135;
         squintUntil = now + 0.40;
         constrictionAt = now;
         constrictionStrength = Math.Clamp(0.22f + 0.18f * (distance / threshold - 1), 0, 0.40f);
