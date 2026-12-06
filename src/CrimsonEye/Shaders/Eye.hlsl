@@ -205,7 +205,7 @@ float4 DrawEye(float4 pixel : SV_Position) : SV_Target
         iris *= 0.20 + 0.80 * (1 - smoothstep(0.85, 1.02, radius));
         float pupil = lerp(0.30, 0.72, eye.w);
         float2 pupilPosition = (q - pupilMotion.xy) / irisScale;
-        if (pupilMotion.z == 3)
+        if (pupilMotion.z == 3 || pupilMotion.z == 4)
             pupilPosition /= lerp(float2(0.21, 2.05), float2(0.73, 1.24), eye.w);
         float pupilRadius = length(pupilPosition);
         if (style.x <= 1)

@@ -83,7 +83,7 @@ internal sealed partial class SettingsWindow : Form
         });
         AddMainColor(form);
         var shape = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 128, AccessibleName = "Форма глаза" };
-        shape.Items.AddRange(["Классический", "Круглый", "Узкий", "Кошачий"]);
+        shape.Items.AddRange(["Классический", "Круглый", "Узкий", "Кошачий", "Кошачий зрачок"]);
         Row(form, "Форма глаза", shape);
         refresh.Add(() => shape.SelectedIndex = (int)settings.Style.Shape);
         shape.SelectedIndexChanged += (_, _) =>

@@ -261,8 +261,8 @@ foreach (int fps in new[] { 30, 60 })
         leftmostGaze = MathF.Min(leftmostGaze, glance.Eye.X);
         rightmostGaze = MathF.Max(rightmostGaze, glance.Eye.X);
     }
-    Check(earlyTremor > 0.05f && lateTremor < earlyTremor * 0.15f && directionChanges > 20,
-        $"rapid left-right steps soften during the transition at {fps} FPS");
+    Check(earlyTremor is > 0.025f and <= 0.034f && lateTremor < earlyTremor * 0.15f && directionChanges > 20,
+        $"short, rapid left-right steps soften during the transition at {fps} FPS");
     Check(framesInTransit > fps / 2, $"the gaze takes around a second to reach the center at {fps} FPS");
     Check(largestPupil - smallestPupil > 0.015f && rightmostGaze - leftmostGaze > 0.005f,
         $"the pupil pulse and gaze drift remain animated during direct gaze at {fps} FPS");

@@ -26,7 +26,7 @@ internal static class Probe
         var picker = layout.Controls.OfType<Button>().Single(button => button.AccessibleName == "Выбрать основной цвет");
         selector.SelectedIndex = VisualStyle.Presets.Length + 1;
         bool violetSelected = picker.Text == "#A347FF";
-        shape.SelectedIndex = (int)EyeShape.Cat;
+        shape.SelectedIndex = (int)EyeShape.ClassicCatPupil;
         using (var enterName = new System.Windows.Forms.Timer { Interval = 30 })
         {
             enterName.Tick += (_, _) =>
@@ -62,7 +62,7 @@ internal static class Probe
         var settings = store.Load();
         bool savedLooks = violetSelected && savedInList && blueSelected && settings.Style.AccentRgb == blue.AccentRgb &&
             settings.SavedPresets.Length == 3 && settings.SavedPresets.Any(preset =>
-                preset.Name == "Ночной" && preset.AccentRgb == violet.AccentRgb && preset.Shape == EyeShape.Cat);
+                preset.Name == "Ночной" && preset.AccentRgb == violet.AccentRgb && preset.Shape == EyeShape.ClassicCatPupil);
         bool passed = fullscreen && occlusion && settings.Window.Placement?.Width == 820 &&
             savedLooks && settings.Window.Mode == WindowMode.Windowed;
         File.WriteAllText(report, $"Settings restored: {passed}\nFullscreen: {fullscreen}\nFull and partial occlusion distinguished: {occlusion}\nWidth: {settings.Window.Placement?.Width}\nNamed looks and colors: {savedLooks}\n");

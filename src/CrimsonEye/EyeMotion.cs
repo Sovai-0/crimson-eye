@@ -191,7 +191,7 @@ internal sealed class EyeMotion
         if (staring && shiftAge >= 0 && shiftProgress < 1)
         {
             int step = (int)(shiftAge * StareTremorStepsPerSecond);
-            float offset = 0.052f + 0.016f * ((step * 7) % 11) / 10;
+            float offset = 0.026f + 0.008f * ((step * 7) % 11) / 10;
             float direction = step % 2 == 0 ? 1 : -1;
             pupilOffset.X = direction * offset * (1 - Smooth(shiftProgress));
         }

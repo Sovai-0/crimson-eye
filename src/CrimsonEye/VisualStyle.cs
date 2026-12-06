@@ -5,7 +5,7 @@ using System.Text.Json.Serialization;
 namespace CrimsonEye;
 
 internal enum Palette { Crimson, Glitch, Matrix, Monochrome, Blood, Cyber }
-internal enum EyeShape { Classic, Round, Narrow, Cat }
+internal enum EyeShape { Classic, Round, Narrow, Cat, ClassicCatPupil }
 
 internal sealed record Effects(float Crt = 0.18f, float Bloom = 0.22f, float Glitch = 0.16f,
     float Aberration = 0.10f, float Noise = 0.26f, float Vignette = 0.23f, float Flicker = 0.05f,
