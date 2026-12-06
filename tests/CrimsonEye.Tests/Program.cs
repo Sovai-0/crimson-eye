@@ -177,38 +177,86 @@ Check(reducedEdges.Update(0.6, rightEdge, area, reducedSleep).Pupil.W == 0,
 foreach (int fps in new[] { 30, 60 })
 {
     var stare = new EyeMotion(new Random(4));
+    var disabled = new EyeMotion(new Random(4));
     var active = tracking with { AutoBlink = true, MicroMovements = true, IdleSeconds = 0 };
-    stare.Update(0, moved, area, active);
-    var waiting = stare.Update(90, moved, area, active);
-    Check(waiting.Eye.X > 0.10f, "a stationary mouse does not trigger a stare when the timer is ready");
-    var continued = moved + new Size(10, 0);
-    double stareStart = 90 + 1.0 / fps;
-    stare.Update(stareStart, continued, area, active);
+    var disabledOptions = active with { DirectStare = false };
+    for (int tick = 0; tick <= 6 * fps; tick++)
+    {
+        double now = tick / (double)fps;
+        var slow = Orbit(now, 9);
+        Check(stare.Update(now, slow, area, active).Eye.W > 0.5f, "slow motion does not build up to a stare");
+    }
+    for (int tick = 0; tick <= 5 * fps; tick++)
+    {
+        double now = 7 + tick / (double)fps;
+        var cursor = Orbit(now, 250);
+        var glance = stare.Update(now, cursor, area, active);
+        var off = disabled.Update(now, cursor, area, disabledOptions);
+        if (tick < 5 * fps)
+            Check(glance.Eye.W > 0.5f, "direct gaze waits for five seconds of brisk input");
+        Check(off.Eye.W > 0.5f, "the direct-gaze toggle disables the reaction");
+    }
+
+    const double stareStart = 12;
     float smallestPupil = 1;
     float largestPupil = 0;
     float leftmostGaze = 1;
     float rightmostGaze = -1;
+    float earlyTremor = 0;
+    float lateTremor = 0;
     var otherSide = center - new Size(220, 190);
-    for (int tick = 1; tick < fps * 5; tick++)
+    for (int tick = 1; tick < fps * 5.2; tick++)
     {
-        var glance = stare.Update(stareStart + tick / (double)fps, tick < fps * 2 ? continued : otherSide, area, active);
+        double age = tick / (double)fps;
+        var glance = stare.Update(stareStart + age, otherSide, area, active);
         Check(glance.Eye.Z > 0.99f && stare.State != LidState.Blinking, "direct gaze does not blink");
-        if (tick < fps / 4)
+        if (age < 0.18)
+        {
+            Check(glance.Eye.X > 0.085f && glance.Pupil == Vector4.Zero,
+                "the gaze pauses on the last cursor position even when the mouse moves away");
             continue;
+        }
+        float tremor = new Vector2(glance.Pupil.X, glance.Pupil.Y).Length();
+        if (age is >= 0.22 and <= 0.48)
+            earlyTremor = MathF.Max(earlyTremor, tremor);
+        if (age is >= 1.6 and <= 2.4)
+            lateTremor = MathF.Max(lateTremor, tremor);
+        if (age < 0.50)
+            continue;
+
         Check(MathF.Abs(glance.Eye.X) < 0.0045f && MathF.Abs(glance.Eye.Y) < 0.0035f &&
-            glance.Eye.W < tracking.Pupil * 0.26f && glance.Pupil == Vector4.Zero,
+            glance.Eye.W < tracking.Pupil * 0.26f,
             "direct gaze stays centered with a small pupil while the mouse moves");
+        if (age < 2.6)
+            continue;
+        Check(tremor == 0, "strong tremor settles while the eye still looks forward");
         smallestPupil = MathF.Min(smallestPupil, glance.Eye.W);
         largestPupil = MathF.Max(largestPupil, glance.Eye.W);
         leftmostGaze = MathF.Min(leftmostGaze, glance.Eye.X);
         rightmostGaze = MathF.Max(rightmostGaze, glance.Eye.X);
     }
+    Check(earlyTremor > 0.031f && lateTremor < earlyTremor * 0.22f, $"direct gaze tremor fades at {fps} FPS");
     Check(largestPupil - smallestPupil > 0.015f && rightmostGaze - leftmostGaze > 0.005f,
         $"the pupil pulse and gaze drift remain animated during direct gaze at {fps} FPS");
-    var following = stare.Update(stareStart + 5, otherSide, area, active);
+    var following = stare.Update(stareStart + 5.2, otherSide, area, active);
     Check(following.Eye.X < -0.015f, "cursor tracking resumes after five seconds");
-    following = stare.Update(stareStart + 5.06, otherSide + new Size(10, 0), area, active);
+    following = stare.Update(stareStart + 5.26, otherSide + new Size(10, 0), area, active);
     Check(following.Eye.X < -0.05f, "ordinary movement cannot immediately trigger another stare");
+}
+
+var interrupted = new EyeMotion(new Random(4));
+for (int tick = 0; tick <= 240; tick++)
+{
+    double now = tick / 60.0;
+    interrupted.Update(now, Orbit(now, 250), area, tracking);
+}
+for (int tick = 241; tick <= 270; tick++)
+    interrupted.Update(tick / 60.0, Orbit(4, 250), area, tracking);
+for (int tick = 271; tick <= 510; tick++)
+{
+    double now = tick / 60.0;
+    var glance = interrupted.Update(now, Orbit(now - 0.5, 250), area, tracking);
+    Check(glance.Eye.W > 0.5f, "separate bursts of motion do not combine across a pause");
 }
 
 motion = new EyeMotion(new Random(3));
@@ -242,15 +290,17 @@ try
     store.Save(saved);
     var loaded = store.Load();
     Check(loaded.Style.Palette == Palette.Blood && loaded.Window.Fps == 144, "settings round trip and clamp");
-    var blue = crimson with { Name = "Север", AccentRgb = 0x2895FF, Density = 0.45f };
-    var green = crimson with { Name = "Лес", AccentRgb = 0x32F58B, Effects = new Effects(Glitch: 0.35f) };
-    store.Save(saved with { Style = blue, SavedPresets = [blue, green] });
+    var blue = crimson with { Name = "Север", AccentRgb = 0x2895FF, Density = 0.45f, Shape = EyeShape.Cat };
+    var green = crimson with { Name = "Лес", AccentRgb = 0x32F58B, Effects = new Effects(Glitch: 0.35f), Shape = EyeShape.Round };
+    store.Save(saved with { Style = blue, SavedPresets = [blue, green], Eye = new EyeOptions(DirectStare: false) });
     loaded = store.Load();
     Check(loaded.Style.AccentRgb == blue.AccentRgb && loaded.SavedPresets.Length == 2 &&
+        loaded.Style.Shape == EyeShape.Cat && loaded.SavedPresets[1].Shape == EyeShape.Round && !loaded.Eye.DirectStare &&
         loaded.SavedPresets[0].Density == blue.Density && loaded.SavedPresets[1].AccentRgb == green.AccentRgb &&
         loaded.SavedPresets[1].Effects?.Glitch == 0.35f, "selected color and named looks round-trip separately");
     Frame colorFrame = Frame.Initial(0);
     blue.Apply(ref colorFrame, false, 0);
+    Check(colorFrame.Pupil.Z == (int)EyeShape.Cat, "the chosen eye shape reaches the renderer");
     Check(colorFrame.Accent == new Vector4(40 / 255f, 149 / 255f, 1, 1), "custom color reaches the renderer");
     (crimson with { AccentRgb = 0 }).Apply(ref colorFrame, false, 0);
     Check(colorFrame.Accent == new Vector4(0, 0, 0, 1), "black is an explicit custom color");
@@ -260,7 +310,7 @@ try
     store.Save(saved with { Style = blue with { AccentRgb = 0x1000000 }, CustomPreset = VisualStyle.Presets[4] });
     var legacy = store.Load();
     Check(legacy.Style.AccentRgb is null && legacy.CustomPreset is null && legacy.SavedPresets is
-        [{ Name: "Свой пресет", Palette: Palette.Blood }], "invalid RGB is ignored and the legacy custom preset is migrated");
+        [{ Name: "Свой пресет", Palette: Palette.Blood, Shape: EyeShape.Classic }], "legacy presets retain the classic eye");
     store.Save(legacy);
     Check(store.Load().SavedPresets.Length == 1, "migration is idempotent across restarts");
     File.WriteAllText(store.FilePath, "{missing");
@@ -274,6 +324,9 @@ finally
         Directory.Delete(folder);
 }
 Console.WriteLine("Eye animation, pupil tracking, tear, preset and configuration checks passed.");
+
+Point Orbit(double time, int radius) => center + new Size(
+    (int)Math.Round(radius * Math.Cos(time * Math.Tau)), (int)Math.Round(radius * Math.Sin(time * Math.Tau)));
 
 void Check(bool passed, string name)
 {

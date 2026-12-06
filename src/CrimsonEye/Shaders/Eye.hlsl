@@ -51,6 +51,23 @@ float2 lids(float x, float openness, float anger)
     float crease = -0.28 * (u - 0.5) - 0.023 * sin(u * 3.14159);
     float upper = crease + (0.448 - 0.078 * (u - 0.5)) * peak * openness;
     float lower = crease - (0.354 + 0.105 * (u - 0.5)) * peak * openness * (1.21 - 0.21 * openness);
+    if (pupilMotion.z == 1)
+    {
+        float roundPeak = sqrt(saturate(4 * u * (1 - u)));
+        upper = -0.04 * (u - 0.5) + 0.525 * roundPeak * openness;
+        lower = -0.04 * (u - 0.5) - 0.478 * roundPeak * openness;
+    }
+    else if (pupilMotion.z == 2)
+    {
+        upper = crease + (0.30 - 0.06 * (u - 0.5)) * peak * openness;
+        lower = crease - (0.22 + 0.06 * (u - 0.5)) * peak * openness;
+    }
+    else if (pupilMotion.z == 3)
+    {
+        float catCrease = 0.23 * (u - 0.5) - 0.06 * peak;
+        upper = catCrease + (0.39 + 0.19 * (u - 0.5)) * peak * openness;
+        lower = catCrease - (0.24 - 0.08 * (u - 0.5)) * peak * openness;
+    }
     upper -= (0.20 + 0.27 * u) * anger * peak * openness;
     lower += 0.045 * anger * peak * openness;
     return float2(lower, upper);
@@ -169,6 +186,8 @@ float4 DrawEye(float4 pixel : SV_Position) : SV_Target
 
     float2 q = p - eye.xy;
     float2 irisScale = float2(0.477, 0.494);
+    if (pupilMotion.z == 1)
+        irisScale = float2(0.432, 0.432);
     float radius = length(q / irisScale);
     float3 inner = white;
     [branch]
@@ -185,7 +204,10 @@ float4 DrawEye(float4 pixel : SV_Position) : SV_Target
         float3 iris = lerp(float3(0.11, 0.003, 0.017), float3(1.0, 0.39, 0.32), saturate(irisLight));
         iris *= 0.20 + 0.80 * (1 - smoothstep(0.85, 1.02, radius));
         float pupil = lerp(0.30, 0.72, eye.w);
-        float pupilRadius = length((q - pupilMotion.xy) / irisScale);
+        float2 pupilPosition = (q - pupilMotion.xy) / irisScale;
+        if (pupilMotion.z == 3)
+            pupilPosition /= lerp(float2(0.21, 2.05), float2(0.73, 1.24), eye.w);
+        float pupilRadius = length(pupilPosition);
         if (style.x <= 1)
         {
             // Shape the veins in iris space, then fade them by distance from the moving pupil.

@@ -62,6 +62,7 @@ internal sealed record AppSettings
         {
             Name = name[..Math.Min(name.Length, VisualStyle.MaxPresetNameLength)],
             Palette = Enum.IsDefined(style.Palette) ? style.Palette : Palette.Crimson,
+            Shape = Enum.IsDefined(style.Shape) ? style.Shape : EyeShape.Classic,
             AccentRgb = style.AccentRgb is >= 0 and <= 0xFFFFFF ? style.AccentRgb : null,
             Density = Unit(style.Density, 0.76f), Brightness = Unit(style.Brightness, 0.55f),
             Contrast = Unit(style.Contrast, 0.49f), Saturation = Unit(style.Saturation, 0.55f),

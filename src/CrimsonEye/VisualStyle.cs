@@ -5,6 +5,7 @@ using System.Text.Json.Serialization;
 namespace CrimsonEye;
 
 internal enum Palette { Crimson, Glitch, Matrix, Monochrome, Blood, Cyber }
+internal enum EyeShape { Classic, Round, Narrow, Cat }
 
 internal sealed record Effects(float Crt = 0.18f, float Bloom = 0.22f, float Glitch = 0.16f,
     float Aberration = 0.10f, float Noise = 0.26f, float Vignette = 0.23f, float Flicker = 0.05f,
@@ -16,7 +17,8 @@ internal sealed record TearOptions(bool Enabled = true, bool Red = false, float 
 internal sealed record VisualStyle(string Name = "Crimson", Palette Palette = Palette.Crimson,
     float Density = 0.76f, float Brightness = 0.55f, float Contrast = 0.49f, float Saturation = 0.55f,
     bool Ascii = true, Effects? Effects = null, TearOptions? Tears = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? AccentRgb = null)
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? AccentRgb = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] EyeShape Shape = EyeShape.Classic)
 {
     public const int MaxPresetNameLength = 48;
 
@@ -42,6 +44,7 @@ internal sealed record VisualStyle(string Name = "Crimson", Palette Palette = Pa
         frame.Fx = new Vector4(effects.Crt, effects.Bloom, reducedMotion ? 0 : glitch * effects.Glitch, effects.Aberration);
         frame.FxMore = new Vector4(effects.Noise, effects.Vignette, reducedMotion ? 0 : effects.Flicker, effects.Curvature);
         frame.Style = new Vector4((int)Palette, tears.Intensity, tears.Red ? 1 : 0, 0);
+        frame.Pupil.Z = (int)Shape;
         frame.Accent = AccentRgb is int rgb
             ? new Vector4((rgb >> 16 & 255) / 255f, (rgb >> 8 & 255) / 255f, (rgb & 255) / 255f, 1)
             : Vector4.Zero;

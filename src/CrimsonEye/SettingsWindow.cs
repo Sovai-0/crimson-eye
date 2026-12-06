@@ -82,6 +82,15 @@ internal sealed partial class SettingsWindow : Form
             RefreshSettings(settings);
         });
         AddMainColor(form);
+        var shape = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 128, AccessibleName = "Форма глаза" };
+        shape.Items.AddRange(["Классический", "Круглый", "Узкий", "Кошачий"]);
+        Row(form, "Форма глаза", shape);
+        refresh.Add(() => shape.SelectedIndex = (int)settings.Style.Shape);
+        shape.SelectedIndexChanged += (_, _) =>
+        {
+            if (!syncing && shape.SelectedIndex >= 0)
+                Style(style => style with { Shape = (EyeShape)shape.SelectedIndex });
+        };
         Checkbox(form, "Рисовать символами", () => settings.Style.Ascii, value => Style(style => style with { Ascii = value }));
         Percent(form, "Плотность символов", () => settings.Style.Density, value => Style(style => style with { Density = value }));
         Percent(form, "Яркость", () => settings.Style.Brightness, value => Style(style => style with { Brightness = value }));
@@ -192,6 +201,8 @@ internal sealed partial class SettingsWindow : Form
         Percent(form, "Скорость взгляда", () => settings.Eye.GazeSpeed, value => Eye(eye => eye with { GazeSpeed = value }));
         Checkbox(form, "Автоматическое моргание", () => settings.Eye.AutoBlink, value => Eye(eye => eye with { AutoBlink = value }));
         Checkbox(form, "Микродвижения", () => settings.Eye.MicroMovements, value => Eye(eye => eye with { MicroMovements = value }));
+        Checkbox(form, "Прямой взгляд после долгого движения мыши", () => settings.Eye.DirectStare,
+            value => Eye(eye => eye with { DirectStare = value }));
         Checkbox(form, "Меньше движения и мерцания", () => settings.Eye.ReducedMotion, value => Eye(eye => eye with { ReducedMotion = value }));
         Number(form, "Закрывать при простое, с (0 — выкл.)", 0, 3600, () => settings.Eye.IdleSeconds,
             value => Eye(eye => eye with { IdleSeconds = value }));

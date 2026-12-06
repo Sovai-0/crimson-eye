@@ -6,7 +6,7 @@ namespace CrimsonEye;
 internal enum LidState { Open, Blinking, Squinting, Closed }
 
 internal sealed record EyeOptions(float Pupil = 0.4f, float GazeSpeed = 0.7f, int IdleSeconds = 120,
-    bool AutoBlink = true, bool MicroMovements = true, bool ReducedMotion = false);
+    bool AutoBlink = true, bool MicroMovements = true, bool ReducedMotion = false, bool DirectStare = true);
 
 internal sealed class EyeMotion
 {
@@ -17,7 +17,11 @@ internal sealed class EyeMotion
     private const float FlickSpeed = 2800;
     private const float TurnCosine = 0.35f;
     private const double PupilTremorLength = 1.05;
+    private const double StrainLength = 5;
+    private const double StrainPause = 0.28;
+    private const double StarePause = 0.20;
     private const double StareLength = 5;
+    private const double StareTremorLength = 2.3;
     private const double EdgeWindow = 2;
     private const int EdgeMargin = 8;
     private readonly Random random;
@@ -39,7 +43,10 @@ internal sealed class EyeMotion
     private double squintUntil;
     private Expression expression;
     private double expressionUntil;
-    private double nextStare;
+    private double fastMotionTime;
+    private double lastFastMotion = double.NegativeInfinity;
+    private double stareShiftAt;
+    private Vector2 stareOrigin;
     private double recentFlick = double.NegativeInfinity;
     private Rectangle edgeMonitor;
     private int lastEdge = -1;
@@ -73,23 +80,29 @@ internal sealed class EyeMotion
         {
             lastMovement = now;
             nextBlink += now;
-            nextStare = now + StareDelay();
             pupil = options.Pupil;
         }
         lastTime = now;
-        if (now >= expressionUntil || options.ReducedMotion)
+        if (now >= expressionUntil || options.ReducedMotion || (!options.DirectStare && expression == Expression.Stare))
             expression = Expression.Neutral;
         if (options.ReducedMotion)
             recentFlick = double.NegativeInfinity;
 
         bool continuousSample = sampleInterval is > 0 and <= 0.12;
         TrackScreenEdges(now, cursor, monitor ?? area, options.ReducedMotion || sampleInterval <= 0);
+        if (!continuousSample || !lastCursor.HasValue || !cursor.HasValue || options.ReducedMotion || !options.DirectStare ||
+            now - lastFastMotion > StrainPause)
+            fastMotionTime = 0;
 
         if (cursor is Point mouse && lastCursor is Point previous && previous != mouse)
         {
             if (!options.ReducedMotion && continuousSample)
-                ReactToMovement(now, (float)sampleInterval, now - lastMovement,
-                    new Vector2(mouse.X - previous.X, mouse.Y - previous.Y), options.IdleSeconds);
+            {
+                var displacement = new Vector2(mouse.X - previous.X, mouse.Y - previous.Y);
+                if (options.DirectStare && expression != Expression.Stare)
+                    TrackFastMotion(now, sampleInterval, displacement, mouse, area, monitor ?? area);
+                ReactToMovement(now, (float)sampleInterval, now - lastMovement, displacement);
+            }
             else
                 lastVelocity = Vector2.Zero;
             lastMovement = now;
@@ -108,7 +121,10 @@ internal sealed class EyeMotion
                 rate *= 2.15f;
             var target = Vector2.Zero;
             if (staring)
-                rate = 40;
+            {
+                target = now < stareShiftAt ? stareOrigin : Vector2.Zero;
+                rate = 42;
+            }
             else
                 target = GazeTarget(cursor.GetValueOrDefault(), area);
             gaze = Vector2.Lerp(gaze, target, Damp(rate, delta));
@@ -170,14 +186,42 @@ internal sealed class EyeMotion
                     0.0028f * MathF.Sin(t * 29.9f + 2) + 0.0012f * MathF.Sin(t * 45.2f));
             }
         }
+        if (staring && now >= stareShiftAt && now < stareShiftAt + StareTremorLength)
+        {
+            float age = (float)(now - stareShiftAt);
+            float fade = 1 - age / (float)StareTremorLength;
+            pupilOffset += fade * fade * new Vector2(
+                0.040f * MathF.Sin(age * 39 + 0.7f) + 0.012f * MathF.Sin(age * 55),
+                0.029f * MathF.Sin(age * 35 + 1.9f) + 0.009f * MathF.Sin(age * 53));
+        }
         var frame = Frame.Initial((float)now);
         frame.Eye = new Vector4(currentGaze, openness * blink, pupil);
         frame.Pupil = new Vector4(pupilOffset, 0, angryLid);
         return frame;
     }
 
-    private void ReactToMovement(double now, float sampleInterval, double stillTime, Vector2 displacement,
-        int idleSeconds)
+    private void TrackFastMotion(double now, double sampleInterval, Vector2 displacement, Point cursor,
+        Rectangle area, Rectangle monitor)
+    {
+        float speed = Math.Clamp(Math.Min(monitor.Width, monitor.Height) * 0.9f, 650, 1600);
+        float distance = speed * (float)sampleInterval;
+        if (displacement.LengthSquared() < distance * distance)
+            return;
+
+        lastFastMotion = now;
+        fastMotionTime += sampleInterval;
+        if (fastMotionTime < StrainLength - 0.000001)
+            return;
+
+        expression = Expression.Stare;
+        stareOrigin = GazeTarget(cursor, area);
+        stareShiftAt = now + StarePause;
+        expressionUntil = stareShiftAt + StareLength;
+        fastMotionTime = 0;
+        Array.Fill(edgeTouches, double.NegativeInfinity);
+    }
+
+    private void ReactToMovement(double now, float sampleInterval, double stillTime, Vector2 displacement)
     {
         float distance = displacement.Length();
         float threshold = MathF.Max(34, FlickSpeed * sampleInterval);
@@ -196,16 +240,6 @@ internal sealed class EyeMotion
         {
             if (stillSwiping && distance > MathF.Max(10, 1300 * sampleInterval))
                 flickRearmAt = now + FlickRearmDelay;
-            if (!fast && !stillSwiping && expression == Expression.Neutral && now >= nextStare && now >= squintUntil &&
-                (idleSeconds == 0 || stillTime < idleSeconds) && gaze.LengthSquared() >= 0.0081f &&
-                distance >= MathF.Max(3, 180 * sampleInterval))
-            {
-                expression = Expression.Stare;
-                expressionUntil = now + StareLength;
-                nextStare = expressionUntil + StareDelay();
-                recentFlick = double.NegativeInfinity;
-                Array.Fill(edgeTouches, double.NegativeInfinity);
-            }
             return;
         }
 
@@ -274,7 +308,6 @@ internal sealed class EyeMotion
     }
 
     private double BlinkInterval() => 3 + random.NextDouble() * 5;
-    private double StareDelay() => 45 + random.NextDouble() * 45;
     private static float Damp(float rate, float delta) => 1 - MathF.Exp(-rate * delta);
 
     private static float BlinkOpen(float age)

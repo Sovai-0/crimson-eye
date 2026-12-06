@@ -10,7 +10,7 @@ internal static class Probe
     {
         var folder = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(report))!, "probe-settings");
         var store = new SettingsStore(folder);
-        var blue = VisualStyle.Presets[0] with { Name = "Морской", AccentRgb = 0x2895FF };
+        var blue = VisualStyle.Presets[0] with { Name = "Морской", AccentRgb = 0x2895FF, Shape = EyeShape.Round };
         var violet = VisualStyle.Presets[4] with { Name = "Сумерки", AccentRgb = 0xA347FF };
         store.Save(new AppSettings { SavedPresets = [blue, violet] });
         using var window = new EyeWindow(store);
@@ -21,10 +21,12 @@ internal static class Probe
         var controls = Application.OpenForms.OfType<SettingsWindow>().Single();
         var tabs = controls.Controls.OfType<TabControl>().Single();
         var layout = tabs.TabPages[0].Controls.OfType<TableLayoutPanel>().Single();
-        var selector = layout.Controls.OfType<ComboBox>().Single();
+        var selector = layout.Controls.OfType<ComboBox>().Single(combo => combo.AccessibleName == "Пресет");
+        var shape = layout.Controls.OfType<ComboBox>().Single(combo => combo.AccessibleName == "Форма глаза");
         var picker = layout.Controls.OfType<Button>().Single(button => button.AccessibleName == "Выбрать основной цвет");
         selector.SelectedIndex = VisualStyle.Presets.Length + 1;
         bool violetSelected = picker.Text == "#A347FF";
+        shape.SelectedIndex = (int)EyeShape.Cat;
         using (var enterName = new System.Windows.Forms.Timer { Interval = 30 })
         {
             enterName.Tick += (_, _) =>
@@ -41,7 +43,7 @@ internal static class Probe
         }
         bool savedInList = ((VisualStyle?)selector.SelectedItem)?.Name == "Ночной" && picker.Text == "#A347FF";
         selector.SelectedIndex = VisualStyle.Presets.Length;
-        bool blueSelected = picker.Text == "#2895FF";
+        bool blueSelected = picker.Text == "#2895FF" && shape.SelectedIndex == (int)EyeShape.Round;
         var sizes = new Stopwatch();
         sizes.Start();
         while (sizes.Elapsed.TotalMilliseconds < 450)
@@ -59,7 +61,8 @@ internal static class Probe
         window.Close();
         var settings = store.Load();
         bool savedLooks = violetSelected && savedInList && blueSelected && settings.Style.AccentRgb == blue.AccentRgb &&
-            settings.SavedPresets.Length == 3 && settings.SavedPresets.Any(preset => preset.Name == "Ночной" && preset.AccentRgb == violet.AccentRgb);
+            settings.SavedPresets.Length == 3 && settings.SavedPresets.Any(preset =>
+                preset.Name == "Ночной" && preset.AccentRgb == violet.AccentRgb && preset.Shape == EyeShape.Cat);
         bool passed = fullscreen && occlusion && settings.Window.Placement?.Width == 820 &&
             savedLooks && settings.Window.Mode == WindowMode.Windowed;
         File.WriteAllText(report, $"Settings restored: {passed}\nFullscreen: {fullscreen}\nFull and partial occlusion distinguished: {occlusion}\nWidth: {settings.Window.Placement?.Width}\nNamed looks and colors: {savedLooks}\n");
@@ -205,6 +208,14 @@ internal static class Probe
         var crimson = VisualStyle.Presets[0];
         var calm = scene.Update(0, center, area, options, crimson);
         renderer.Draw(size, calm, Path.ChangeExtension(report, ".calm.png"));
+        foreach (var shape in Enum.GetValues<EyeShape>())
+        {
+            if (shape == EyeShape.Classic)
+                continue;
+            var shaped = calm;
+            (crimson with { Shape = shape }).Apply(ref shaped, false, 0);
+            renderer.Draw(size, shaped, Path.ChangeExtension(report, $".shape-{shape}.png"));
+        }
         foreach (var (name, rgb) in new[] { ("blue", 0x2895FF), ("green", 0x32F58B), ("violet", 0xA347FF) })
         {
             var colored = calm;
@@ -243,11 +254,15 @@ internal static class Probe
         motion.Update(6.01, new Point(area.Right - 1, center.Y), area, options);
         Capture(6.17, center, "anger");
 
-        motion.Update(90, center, area, options);
-        motion.Update(90.03, side, area, options);
-        motion.Update(91, side, area, options);
-        motion.Update(91.03, side + new Size(10, 0), area, options);
-        Capture(91.4, side, "stare");
+        for (int tick = 0; tick <= 300; tick++)
+        {
+            double now = tick / 60.0;
+            var cursor = center + new Size((int)(200 * Math.Cos(now * Math.Tau)), (int)(200 * Math.Sin(now * Math.Tau)));
+            motion.Update(10 + now, cursor, area, options);
+        }
+        Capture(15.12, center, "stare-pause");
+        Capture(15.31, center, "stare-tremor");
+        Capture(17.78, side, "stare");
 
         void Capture(double now, Point cursor, string name)
         {
