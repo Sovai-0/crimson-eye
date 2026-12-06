@@ -10,7 +10,9 @@ internal static class Probe
     {
         var folder = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(report))!, "probe-settings");
         var store = new SettingsStore(folder);
-        store.Save(new AppSettings());
+        var blue = VisualStyle.Presets[0] with { Name = "Морской", AccentRgb = 0x2895FF };
+        var violet = VisualStyle.Presets[4] with { Name = "Сумерки", AccentRgb = 0xA347FF };
+        store.Save(new AppSettings { SavedPresets = [blue, violet] });
         using var window = new EyeWindow(store);
         window.Show();
         Application.DoEvents();
@@ -19,8 +21,27 @@ internal static class Probe
         var controls = Application.OpenForms.OfType<SettingsWindow>().Single();
         var tabs = controls.Controls.OfType<TabControl>().Single();
         var layout = tabs.TabPages[0].Controls.OfType<TableLayoutPanel>().Single();
-        layout.Controls.OfType<ComboBox>().Single().SelectedIndex = 4;
-        layout.Controls.OfType<Button>().Single(button => button.Text == "Сохранить свой пресет").PerformClick();
+        var selector = layout.Controls.OfType<ComboBox>().Single();
+        var picker = layout.Controls.OfType<Button>().Single(button => button.AccessibleName == "Выбрать основной цвет");
+        selector.SelectedIndex = VisualStyle.Presets.Length + 1;
+        bool violetSelected = picker.Text == "#A347FF";
+        using (var enterName = new System.Windows.Forms.Timer { Interval = 30 })
+        {
+            enterName.Tick += (_, _) =>
+            {
+                var prompt = Application.OpenForms.Cast<Form>().SingleOrDefault(form => form.Text == "Сохранить вид");
+                if (prompt is null)
+                    return;
+                enterName.Stop();
+                prompt.Controls.OfType<TableLayoutPanel>().Single().Controls.OfType<TextBox>().Single().Text = "Ночной";
+                ((Button)prompt.AcceptButton!).PerformClick();
+            };
+            enterName.Start();
+            layout.Controls.OfType<Button>().Single(button => button.Text == "Сохранить вид…").PerformClick();
+        }
+        bool savedInList = ((VisualStyle?)selector.SelectedItem)?.Name == "Ночной" && picker.Text == "#A347FF";
+        selector.SelectedIndex = VisualStyle.Presets.Length;
+        bool blueSelected = picker.Text == "#2895FF";
         var sizes = new Stopwatch();
         sizes.Start();
         while (sizes.Elapsed.TotalMilliseconds < 450)
@@ -37,15 +58,19 @@ internal static class Probe
         controls.Close();
         window.Close();
         var settings = store.Load();
+        bool savedLooks = violetSelected && savedInList && blueSelected && settings.Style.AccentRgb == blue.AccentRgb &&
+            settings.SavedPresets.Length == 3 && settings.SavedPresets.Any(preset => preset.Name == "Ночной" && preset.AccentRgb == violet.AccentRgb);
         bool passed = fullscreen && occlusion && settings.Window.Placement?.Width == 820 &&
-            settings.CustomPreset?.Palette == Palette.Blood && settings.Window.Mode == WindowMode.Windowed;
-        File.WriteAllText(report, $"Settings restored: {passed}\nFullscreen: {fullscreen}\nFull and partial occlusion distinguished: {occlusion}\nWidth: {settings.Window.Placement?.Width}\nPreset: {settings.CustomPreset?.Palette}\n");
+            savedLooks && settings.Window.Mode == WindowMode.Windowed;
+        File.WriteAllText(report, $"Settings restored: {passed}\nFullscreen: {fullscreen}\nFull and partial occlusion distinguished: {occlusion}\nWidth: {settings.Window.Placement?.Width}\nNamed looks and colors: {savedLooks}\n");
         return passed ? 0 : 1;
     }
 
     private static bool CheckOcclusion(Form behind)
     {
         var area = new Rectangle(behind.Left + 30, behind.Top + 40, 180, 120);
+        bool wasTopmost = behind.TopMost;
+        behind.TopMost = true;
         using var cover = new Form
         {
             Bounds = new Rectangle(area.X - 2, area.Y - 2, area.Width + 4, area.Height + 4),
@@ -54,20 +79,28 @@ internal static class Probe
             TopMost = true,
             ShowInTaskbar = false
         };
-        cover.Show();
-        Application.DoEvents();
-        bool full = DesktopOcclusion.IsCovered(area, behind.Handle);
-        cover.Width = area.Width / 2;
-        Application.DoEvents();
-        bool exposed = !DesktopOcclusion.IsCovered(area, behind.Handle);
-        return full && exposed;
+        try
+        {
+            cover.Show(behind);
+            Application.DoEvents();
+            bool full = DesktopOcclusion.IsCovered(area, behind.Handle);
+            cover.Width = area.Width / 2;
+            Application.DoEvents();
+            bool exposed = !DesktopOcclusion.IsCovered(area, behind.Handle);
+            return full && exposed;
+        }
+        finally
+        {
+            cover.Close();
+            behind.TopMost = wasTopmost;
+        }
     }
 
     public static int RunWallpaperSwitch(string report)
     {
         var folder = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(report))!, "probe-wallpaper");
         var store = new SettingsStore(folder);
-        store.Save(new AppSettings());
+        store.Save(new AppSettings { Style = VisualStyle.Presets[0] with { AccentRgb = 0x2895FF } });
         using var window = new EyeWindow(store);
         window.Show();
         window.StartWallpaper();
@@ -172,6 +205,12 @@ internal static class Probe
         var crimson = VisualStyle.Presets[0];
         var calm = scene.Update(0, center, area, options, crimson);
         renderer.Draw(size, calm, Path.ChangeExtension(report, ".calm.png"));
+        foreach (var (name, rgb) in new[] { ("blue", 0x2895FF), ("green", 0x32F58B), ("violet", 0xA347FF) })
+        {
+            var colored = calm;
+            (crimson with { AccentRgb = rgb }).Apply(ref colored, false, 0);
+            renderer.Draw(size, colored, Path.ChangeExtension(report, $".accent-{name}.png"));
+        }
         calm.View.W = 0.30f;
         renderer.Draw(size, calm, Path.ChangeExtension(report, ".density30.png"));
         calm.View.W = 1;

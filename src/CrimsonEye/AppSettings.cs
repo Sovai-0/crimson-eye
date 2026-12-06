@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Serialization;
 
 namespace CrimsonEye;
 
@@ -22,6 +23,8 @@ internal sealed record AppSettings
 {
     public EyeOptions Eye { get; init; } = new();
     public VisualStyle Style { get; init; } = VisualStyle.Presets[0];
+    public VisualStyle[] SavedPresets { get; init; } = [];
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public VisualStyle? CustomPreset { get; init; }
     public WindowOptions Window { get; init; } = new();
     public WallpaperOptions Wallpaper { get; init; } = new();
@@ -31,12 +34,18 @@ internal sealed record AppSettings
         var eye = Eye ?? new EyeOptions();
         var window = Window ?? new WindowOptions();
         var wallpaper = Wallpaper ?? new WallpaperOptions();
+        IEnumerable<VisualStyle> saved = (SavedPresets ?? []).OfType<VisualStyle>();
+        if (CustomPreset is not null)
+            saved = saved.Append(CustomPreset with { Name = "Свой пресет" });
         return this with
         {
             Eye = eye with { Pupil = Unit(eye.Pupil, 0.4f), GazeSpeed = Unit(eye.GazeSpeed, 0.7f),
                 IdleSeconds = eye.IdleSeconds <= 0 ? 0 : Math.Clamp(eye.IdleSeconds, 1, 3600) },
             Style = NormalizeStyle(Style ?? VisualStyle.Presets[0]),
-            CustomPreset = CustomPreset is null ? null : NormalizeStyle(CustomPreset) with { Name = "Свой пресет" },
+            SavedPresets = saved.Select(NormalizeStyle)
+                .Where(style => !VisualStyle.Presets.Any(builtIn => builtIn.Name.Equals(style.Name, StringComparison.OrdinalIgnoreCase)))
+                .DistinctBy(style => style.Name, StringComparer.OrdinalIgnoreCase).ToArray(),
+            CustomPreset = null,
             Window = window with { Fps = Math.Clamp(window.Fps, 30, 144),
                 Mode = Enum.IsDefined(window.Mode) ? window.Mode : WindowMode.Windowed,
                 Placement = window.Placement?.Validated() },
@@ -48,10 +57,12 @@ internal sealed record AppSettings
     {
         var effects = style.Effects ?? new Effects();
         var tears = style.Tears ?? new TearOptions();
+        string name = string.IsNullOrWhiteSpace(style.Name) ? "Crimson" : style.Name.Trim();
         return style with
         {
-            Name = string.IsNullOrWhiteSpace(style.Name) ? "Crimson" : style.Name.Trim()[..Math.Min(style.Name.Trim().Length, 48)],
+            Name = name[..Math.Min(name.Length, VisualStyle.MaxPresetNameLength)],
             Palette = Enum.IsDefined(style.Palette) ? style.Palette : Palette.Crimson,
+            AccentRgb = style.AccentRgb is >= 0 and <= 0xFFFFFF ? style.AccentRgb : null,
             Density = Unit(style.Density, 0.76f), Brightness = Unit(style.Brightness, 0.55f),
             Contrast = Unit(style.Contrast, 0.49f), Saturation = Unit(style.Saturation, 0.55f),
             Effects = new Effects(Unit(effects.Crt), Unit(effects.Bloom), Unit(effects.Glitch),

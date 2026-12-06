@@ -15,8 +15,11 @@ internal sealed record TearOptions(bool Enabled = true, bool Red = false, float 
 
 internal sealed record VisualStyle(string Name = "Crimson", Palette Palette = Palette.Crimson,
     float Density = 0.76f, float Brightness = 0.55f, float Contrast = 0.49f, float Saturation = 0.55f,
-    bool Ascii = true, Effects? Effects = null, TearOptions? Tears = null)
+    bool Ascii = true, Effects? Effects = null, TearOptions? Tears = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? AccentRgb = null)
 {
+    public const int MaxPresetNameLength = 48;
+
     public static readonly VisualStyle[] Presets = Enum.GetNames<Palette>().Select(name =>
     {
         using var file = Renderer.Asset($"Presets.{name}.json");
@@ -39,5 +42,8 @@ internal sealed record VisualStyle(string Name = "Crimson", Palette Palette = Pa
         frame.Fx = new Vector4(effects.Crt, effects.Bloom, reducedMotion ? 0 : glitch * effects.Glitch, effects.Aberration);
         frame.FxMore = new Vector4(effects.Noise, effects.Vignette, reducedMotion ? 0 : effects.Flicker, effects.Curvature);
         frame.Style = new Vector4((int)Palette, tears.Intensity, tears.Red ? 1 : 0, 0);
+        frame.Accent = AccentRgb is int rgb
+            ? new Vector4((rgb >> 16 & 255) / 255f, (rgb >> 8 & 255) / 255f, (rgb & 255) / 255f, 1)
+            : Vector4.Zero;
     }
 }

@@ -29,6 +29,7 @@ internal struct Frame
     public Vector4 FxMore;
     public Vector4 Style;
     public Vector4 Grid;
+    public Vector4 Accent; // RGB in XYZ, W enables the override.
     public TearSlots Drops;
 
     public static Frame Initial(float time) => new()

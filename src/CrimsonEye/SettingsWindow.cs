@@ -55,42 +55,134 @@ internal sealed partial class SettingsWindow : Form
     private void AddAppearance()
     {
         var form = Page("Вид");
-        var selector = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 150 };
-        selector.Items.AddRange(VisualStyle.Presets.Select(preset => (object)preset.Name).ToArray());
-        selector.Items.Add("Свой пресет");
+        var selector = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 128, DropDownWidth = 275,
+            AccessibleName = "Пресет" };
         Row(form, "Пресет", selector);
         selector.SelectedIndexChanged += (_, _) =>
         {
-            if (syncing || selector.SelectedIndex < 0)
+            if (syncing || selector.SelectedItem is not VisualStyle chosen)
                 return;
-            var chosen = selector.SelectedIndex == VisualStyle.Presets.Length
-                ? settings.CustomPreset : VisualStyle.Presets[selector.SelectedIndex];
-            if (chosen is not null)
-                Change(settings with { Style = chosen });
+            Change(settings with { Style = chosen });
             RefreshSettings(settings);
         };
+        selector.DisplayMember = nameof(VisualStyle.Name);
         refresh.Add(() =>
         {
-            int index = Array.FindIndex(VisualStyle.Presets, preset => preset.Name == settings.Style.Name);
-            selector.SelectedIndex = index >= 0 ? index : settings.CustomPreset is not null ? VisualStyle.Presets.Length : -1;
+            var choices = VisualStyle.Presets.Concat(settings.SavedPresets).ToArray();
+            selector.Items.Clear();
+            selector.Items.AddRange(choices);
+            selector.SelectedIndex = Array.FindIndex(choices, preset =>
+                preset.Name.Equals(settings.Style.Name, StringComparison.OrdinalIgnoreCase));
         });
 
-        Button(form, "Сохранить свой пресет", () =>
-        {
-            var custom = settings.Style with { Name = "Свой пресет" };
-            Change(settings with { CustomPreset = custom, Style = custom });
-            RefreshSettings(settings);
-        });
+        Button(form, "Сохранить вид…", SaveAppearance);
         Button(form, "Вернуть Crimson", () =>
         {
             Change(settings with { Style = VisualStyle.Presets[0] });
             RefreshSettings(settings);
         });
+        AddMainColor(form);
         Checkbox(form, "Рисовать символами", () => settings.Style.Ascii, value => Style(style => style with { Ascii = value }));
         Percent(form, "Плотность символов", () => settings.Style.Density, value => Style(style => style with { Density = value }));
         Percent(form, "Яркость", () => settings.Style.Brightness, value => Style(style => style with { Brightness = value }));
         Percent(form, "Контраст", () => settings.Style.Contrast, value => Style(style => style with { Contrast = value }));
         Percent(form, "Насыщенность", () => settings.Style.Saturation, value => Style(style => style with { Saturation = value }));
+    }
+
+    private void AddMainColor(TableLayoutPanel form)
+    {
+        var picker = new Button { Width = 96, AccessibleName = "Выбрать основной цвет" };
+        Row(form, "Основной цвет", picker);
+        var reset = new Button { AutoSize = true, Text = "Сбросить основной цвет" };
+        Wide(form, reset);
+
+        refresh.Add(() =>
+        {
+            var color = MainColor();
+            picker.BackColor = color;
+            picker.ForeColor = 299 * color.R + 587 * color.G + 114 * color.B >= 150000 ? Color.Black : Color.White;
+            picker.Text = settings.Style.AccentRgb is int rgb ? $"#{rgb:X6}" : "Выбрать…";
+            reset.Enabled = settings.Style.AccentRgb.HasValue;
+        });
+        picker.Click += (_, _) =>
+        {
+            using var dialog = new ColorDialog { Color = MainColor(), FullOpen = true, AnyColor = true, SolidColorOnly = true };
+            if (dialog.ShowDialog(this) != DialogResult.OK)
+                return;
+            Style(style => style with { AccentRgb = dialog.Color.ToArgb() & 0xFFFFFF });
+            RefreshSettings(settings);
+        };
+        reset.Click += (_, _) =>
+        {
+            Style(style => style with { AccentRgb = null });
+            RefreshSettings(settings);
+        };
+    }
+
+    private Color MainColor()
+    {
+        int rgb = settings.Style.AccentRgb ?? (settings.Style.Palette switch
+        {
+            Palette.Matrix => 0x29FF33,
+            Palette.Monochrome => 0xF0F2F7,
+            Palette.Blood => 0xBA182F,
+            Palette.Cyber => 0x30A8FF,
+            _ => 0xD02931
+        });
+        return Color.FromArgb(255, rgb >> 16 & 255, rgb >> 8 & 255, rgb & 255);
+    }
+
+    private void SaveAppearance()
+    {
+        using var dialog = new Form
+        {
+            Text = "Сохранить вид", Font = Font, AutoScaleMode = AutoScaleMode.Dpi,
+            StartPosition = FormStartPosition.CenterParent, FormBorderStyle = FormBorderStyle.FixedDialog,
+            ClientSize = new Size(335, 112), ShowInTaskbar = false, MinimizeBox = false, MaximizeBox = false
+        };
+        var fields = new TableLayoutPanel { ColumnCount = 1, Dock = DockStyle.Fill, Padding = new Padding(10) };
+        var nameField = new TextBox { Dock = DockStyle.Top, AccessibleName = "Имя вида", MaxLength = VisualStyle.MaxPresetNameLength };
+        if (settings.SavedPresets.Any(preset => preset.Name == settings.Style.Name))
+            nameField.Text = settings.Style.Name;
+        var save = new Button { AutoSize = true, Text = "Сохранить", DialogResult = DialogResult.OK };
+        var cancel = new Button { AutoSize = true, Text = "Отмена", DialogResult = DialogResult.Cancel };
+        var actions = new FlowLayoutPanel { AutoSize = true, FlowDirection = FlowDirection.RightToLeft, Dock = DockStyle.Top };
+        actions.Controls.AddRange([cancel, save]);
+        fields.Controls.Add(new Label { Text = "Имя вида", AutoSize = true });
+        fields.Controls.Add(nameField);
+        fields.Controls.Add(actions);
+        dialog.Controls.Add(fields);
+        dialog.AcceptButton = save;
+        dialog.CancelButton = cancel;
+        dialog.ActiveControl = nameField;
+        nameField.SelectAll();
+        save.Enabled = !string.IsNullOrWhiteSpace(nameField.Text);
+        nameField.TextChanged += (_, _) => save.Enabled = !string.IsNullOrWhiteSpace(nameField.Text);
+        if (dialog.ShowDialog(this) != DialogResult.OK)
+            return;
+
+        string name = nameField.Text.Trim();
+        if (VisualStyle.Presets.Any(preset => preset.Name.Equals(name, StringComparison.OrdinalIgnoreCase)))
+        {
+            MessageBox.Show(this, "Выбери имя, которое отличается от названия встроенного пресета.",
+                "Имя уже занято", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            return;
+        }
+
+        var saved = settings.SavedPresets.ToList();
+        int index = saved.FindIndex(preset => preset.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
+        var current = settings.Style with { Name = name };
+        if (index < 0)
+            saved.Add(current);
+        else
+        {
+            if (MessageBox.Show(this, $"Заменить сохранённый вид «{saved[index].Name}»?",
+                    "Сохранить вид", MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) != DialogResult.Yes)
+                return;
+            saved[index] = current;
+        }
+        Change(settings with { Style = current, SavedPresets = saved.ToArray() });
+        RefreshSettings(settings);
     }
 
     private void AddEye()
