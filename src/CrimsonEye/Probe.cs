@@ -260,8 +260,9 @@ internal static class Probe
             var cursor = center + new Size((int)(200 * Math.Cos(now * Math.Tau)), (int)(200 * Math.Sin(now * Math.Tau)));
             motion.Update(10 + now, cursor, area, options);
         }
-        Capture(15.12, center, "stare-pause");
-        Capture(15.31, center, "stare-tremor");
+        Capture(15.45, center, "stare-pause");
+        Capture(15.72, center, "stare-tremor");
+        Capture(15.75, center, "stare-tremor-next");
         Capture(17.78, side, "stare");
 
         void Capture(double now, Point cursor, string name)

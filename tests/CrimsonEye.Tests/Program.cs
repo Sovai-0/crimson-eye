@@ -180,6 +180,8 @@ foreach (int fps in new[] { 30, 60 })
     var disabled = new EyeMotion(new Random(4));
     var active = tracking with { AutoBlink = true, MicroMovements = true, IdleSeconds = 0 };
     var disabledOptions = active with { DirectStare = false };
+    Frame frameBeforeStare = default;
+    Frame firstStare = default;
     for (int tick = 0; tick <= 6 * fps; tick++)
     {
         double now = tick / (double)fps;
@@ -193,7 +195,12 @@ foreach (int fps in new[] { 30, 60 })
         var glance = stare.Update(now, cursor, area, active);
         var off = disabled.Update(now, cursor, area, disabledOptions);
         if (tick < 5 * fps)
+        {
             Check(glance.Eye.W > 0.5f, "direct gaze waits for five seconds of brisk input");
+            frameBeforeStare = glance;
+        }
+        else
+            firstStare = glance;
         Check(off.Eye.W > 0.5f, "the direct-gaze toggle disables the reaction");
     }
 
@@ -204,43 +211,64 @@ foreach (int fps in new[] { 30, 60 })
     float rightmostGaze = -1;
     float earlyTremor = 0;
     float lateTremor = 0;
+    float lastTremor = 0;
+    float lastGazeFraction = 1;
+    int directionChanges = 0;
+    int framesInTransit = 0;
+    var frozenGaze = new Vector2(firstStare.Eye.X, firstStare.Eye.Y);
+    Check(Vector2.Distance(frozenGaze, new Vector2(frameBeforeStare.Eye.X, frameBeforeStare.Eye.Y)) < 0.005f,
+        "the gaze freezes where it was looking");
     var otherSide = center - new Size(220, 190);
-    for (int tick = 1; tick < fps * 5.2; tick++)
+    for (int tick = 1; tick < fps * 6.6; tick++)
     {
         double age = tick / (double)fps;
         var glance = stare.Update(stareStart + age, otherSide, area, active);
         Check(glance.Eye.Z > 0.99f && stare.State != LidState.Blinking, "direct gaze does not blink");
-        if (age < 0.18)
+        var gazePosition = new Vector2(glance.Eye.X, glance.Eye.Y);
+        if (age < 0.5)
         {
-            Check(glance.Eye.X > 0.085f && glance.Pupil == Vector4.Zero,
-                "the gaze pauses on the last cursor position even when the mouse moves away");
+            Check(gazePosition == frozenGaze && glance.Pupil == Vector4.Zero,
+                "the gaze freezes for half a second even when the mouse moves away");
             continue;
         }
-        float tremor = new Vector2(glance.Pupil.X, glance.Pupil.Y).Length();
-        if (age is >= 0.22 and <= 0.48)
-            earlyTremor = MathF.Max(earlyTremor, tremor);
-        if (age is >= 1.6 and <= 2.4)
-            lateTremor = MathF.Max(lateTremor, tremor);
-        if (age < 0.50)
+        Check(glance.Pupil.Y == 0, "the glitch-like tremor is strictly horizontal");
+        float tremor = glance.Pupil.X;
+        if (age < 1.6)
+        {
+            float fraction = Vector2.Dot(gazePosition, frozenGaze) / frozenGaze.LengthSquared();
+            Check(fraction <= lastGazeFraction + 0.00001f && fraction >= 0 &&
+                Vector2.Distance(gazePosition, frozenGaze * fraction) < 0.0001f,
+                "the gaze travels smoothly from the frozen position toward the center");
+            lastGazeFraction = fraction;
+            if (fraction is > 0.15f and < 0.85f)
+                framesInTransit++;
+            if (age < 0.8)
+                earlyTremor = MathF.Max(earlyTremor, MathF.Abs(tremor));
+            if (age > 1.40)
+                lateTremor = MathF.Max(lateTremor, MathF.Abs(tremor));
+            if (tremor * lastTremor < 0)
+                directionChanges++;
+            lastTremor = tremor;
             continue;
+        }
 
         Check(MathF.Abs(glance.Eye.X) < 0.0045f && MathF.Abs(glance.Eye.Y) < 0.0035f &&
             glance.Eye.W < tracking.Pupil * 0.26f,
             "direct gaze stays centered with a small pupil while the mouse moves");
-        if (age < 2.6)
-            continue;
         Check(tremor == 0, "strong tremor settles while the eye still looks forward");
         smallestPupil = MathF.Min(smallestPupil, glance.Eye.W);
         largestPupil = MathF.Max(largestPupil, glance.Eye.W);
         leftmostGaze = MathF.Min(leftmostGaze, glance.Eye.X);
         rightmostGaze = MathF.Max(rightmostGaze, glance.Eye.X);
     }
-    Check(earlyTremor > 0.031f && lateTremor < earlyTremor * 0.22f, $"direct gaze tremor fades at {fps} FPS");
+    Check(earlyTremor > 0.05f && lateTremor < earlyTremor * 0.15f && directionChanges > 20,
+        $"rapid left-right steps soften during the transition at {fps} FPS");
+    Check(framesInTransit > fps / 2, $"the gaze takes around a second to reach the center at {fps} FPS");
     Check(largestPupil - smallestPupil > 0.015f && rightmostGaze - leftmostGaze > 0.005f,
         $"the pupil pulse and gaze drift remain animated during direct gaze at {fps} FPS");
-    var following = stare.Update(stareStart + 5.2, otherSide, area, active);
+    var following = stare.Update(stareStart + 6.6, otherSide, area, active);
     Check(following.Eye.X < -0.015f, "cursor tracking resumes after five seconds");
-    following = stare.Update(stareStart + 5.26, otherSide + new Size(10, 0), area, active);
+    following = stare.Update(stareStart + 6.66, otherSide + new Size(10, 0), area, active);
     Check(following.Eye.X < -0.05f, "ordinary movement cannot immediately trigger another stare");
 }
 
