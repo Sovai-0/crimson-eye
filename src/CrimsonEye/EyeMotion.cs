@@ -6,7 +6,12 @@ namespace CrimsonEye;
 internal enum LidState { Open, Blinking, Squinting, Closed }
 
 internal sealed record EyeOptions(float Pupil = 0.4f, float GazeSpeed = 0.7f, int IdleSeconds = 120,
-    bool AutoBlink = true, bool MicroMovements = true, bool ReducedMotion = false, bool DirectStare = true);
+    bool AutoBlink = true, bool MicroMovements = true, bool ReducedMotion = false, bool DirectStare = true,
+    int StareTremorStrength = 100, int StareTremorFrequency = 26)
+{
+    public const int MaxStareTremorStrength = 200;
+    public const int MaxStareTremorFrequency = 30;
+}
 
 internal sealed class EyeMotion
 {
@@ -22,7 +27,6 @@ internal sealed class EyeMotion
     private const double StarePause = 0.5;
     private const double StareTravel = 1.1;
     private const double StareLength = 5;
-    private const int StareTremorStepsPerSecond = 26;
     private const double EdgeWindow = 2;
     private const int EdgeMargin = 8;
     private readonly Random random;
@@ -190,10 +194,10 @@ internal sealed class EyeMotion
         }
         if (staring && shiftAge >= 0 && shiftProgress < 1)
         {
-            int step = (int)(shiftAge * StareTremorStepsPerSecond);
+            int step = (int)(shiftAge * options.StareTremorFrequency);
             float offset = 0.026f + 0.008f * ((step * 7) % 11) / 10;
             float direction = step % 2 == 0 ? 1 : -1;
-            pupilOffset.X = direction * offset * (1 - Smooth(shiftProgress));
+            pupilOffset.X = direction * offset * (1 - Smooth(shiftProgress)) * (options.StareTremorStrength / 100f);
         }
         var frame = Frame.Initial((float)now);
         frame.Eye = new Vector4(currentGaze, openness * blink, pupil);

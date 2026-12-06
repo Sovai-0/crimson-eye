@@ -40,7 +40,9 @@ internal sealed record AppSettings
         return this with
         {
             Eye = eye with { Pupil = Unit(eye.Pupil, 0.4f), GazeSpeed = Unit(eye.GazeSpeed, 0.7f),
-                IdleSeconds = eye.IdleSeconds <= 0 ? 0 : Math.Clamp(eye.IdleSeconds, 1, 3600) },
+                IdleSeconds = eye.IdleSeconds <= 0 ? 0 : Math.Clamp(eye.IdleSeconds, 1, 3600),
+                StareTremorStrength = Math.Clamp(eye.StareTremorStrength, 0, EyeOptions.MaxStareTremorStrength),
+                StareTremorFrequency = Math.Clamp(eye.StareTremorFrequency, 1, EyeOptions.MaxStareTremorFrequency) },
             Style = NormalizeStyle(Style ?? VisualStyle.Presets[0]),
             SavedPresets = saved.Select(NormalizeStyle)
                 .Where(style => !VisualStyle.Presets.Any(builtIn => builtIn.Name.Equals(style.Name, StringComparison.OrdinalIgnoreCase)))

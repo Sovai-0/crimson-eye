@@ -203,6 +203,10 @@ internal sealed partial class SettingsWindow : Form
         Checkbox(form, "Микродвижения", () => settings.Eye.MicroMovements, value => Eye(eye => eye with { MicroMovements = value }));
         Checkbox(form, "Прямой взгляд после долгого движения мыши", () => settings.Eye.DirectStare,
             value => Eye(eye => eye with { DirectStare = value }));
+        Number(form, "Сила дрожи при прямом взгляде, %", 0, EyeOptions.MaxStareTremorStrength,
+            () => settings.Eye.StareTremorStrength, value => Eye(eye => eye with { StareTremorStrength = value }));
+        Number(form, "Частота дрожи, смен/с", 1, EyeOptions.MaxStareTremorFrequency,
+            () => settings.Eye.StareTremorFrequency, value => Eye(eye => eye with { StareTremorFrequency = value }));
         Checkbox(form, "Меньше движения и мерцания", () => settings.Eye.ReducedMotion, value => Eye(eye => eye with { ReducedMotion = value }));
         Number(form, "Закрывать при простое, с (0 — выкл.)", 0, 3600, () => settings.Eye.IdleSeconds,
             value => Eye(eye => eye with { IdleSeconds = value }));

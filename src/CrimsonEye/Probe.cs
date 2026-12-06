@@ -20,6 +20,14 @@ internal static class Probe
         window.MainMenuStrip!.Items[1].PerformClick();
         var controls = Application.OpenForms.OfType<SettingsWindow>().Single();
         var tabs = controls.Controls.OfType<TabControl>().Single();
+        tabs.SelectedIndex = 1;
+        var eyeControls = tabs.SelectedTab!.Controls.OfType<TableLayoutPanel>().Single().Controls.OfType<NumericUpDown>().ToArray();
+        var strength = eyeControls.Single(field => field.AccessibleName == "Сила дрожи при прямом взгляде, %");
+        var frequency = eyeControls.Single(field => field.AccessibleName == "Частота дрожи, смен/с");
+        bool tremorDefaults = strength.Value == 100 && frequency.Value == 26;
+        strength.Value = 65;
+        frequency.Value = 18;
+        tabs.SelectedIndex = 0;
         var layout = tabs.TabPages[0].Controls.OfType<TableLayoutPanel>().Single();
         var selector = layout.Controls.OfType<ComboBox>().Single(combo => combo.AccessibleName == "Пресет");
         var shape = layout.Controls.OfType<ComboBox>().Single(combo => combo.AccessibleName == "Форма глаза");
@@ -60,12 +68,13 @@ internal static class Probe
         controls.Close();
         window.Close();
         var settings = store.Load();
+        bool tremorSaved = tremorDefaults && settings.Eye.StareTremorStrength == 65 && settings.Eye.StareTremorFrequency == 18;
         bool savedLooks = violetSelected && savedInList && blueSelected && settings.Style.AccentRgb == blue.AccentRgb &&
             settings.SavedPresets.Length == 3 && settings.SavedPresets.Any(preset =>
                 preset.Name == "Ночной" && preset.AccentRgb == violet.AccentRgb && preset.Shape == EyeShape.ClassicCatPupil);
         bool passed = fullscreen && occlusion && settings.Window.Placement?.Width == 820 &&
-            savedLooks && settings.Window.Mode == WindowMode.Windowed;
-        File.WriteAllText(report, $"Settings restored: {passed}\nFullscreen: {fullscreen}\nFull and partial occlusion distinguished: {occlusion}\nWidth: {settings.Window.Placement?.Width}\nNamed looks and colors: {savedLooks}\n");
+            savedLooks && tremorSaved && settings.Window.Mode == WindowMode.Windowed;
+        File.WriteAllText(report, $"Settings restored: {passed}\nFullscreen: {fullscreen}\nFull and partial occlusion distinguished: {occlusion}\nWidth: {settings.Window.Placement?.Width}\nNamed looks and colors: {savedLooks}\nTremor settings: {tremorSaved}\n");
         return passed ? 0 : 1;
     }
 

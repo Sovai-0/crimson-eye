@@ -272,6 +272,14 @@ foreach (int fps in new[] { 30, 60 })
     Check(following.Eye.X < -0.05f, "ordinary movement cannot immediately trigger another stare");
 }
 
+var regularShake = StareFrame(tracking);
+var halfShake = StareFrame(tracking with { StareTremorStrength = 50 });
+var silentShake = StareFrame(tracking with { StareTremorStrength = 0 });
+var slowShake = StareFrame(tracking with { StareTremorFrequency = 5 });
+Check(regularShake.Pupil.X < 0 && halfShake.Pupil.X == regularShake.Pupil.X * 0.5f &&
+    slowShake.Pupil.X > 0 && silentShake.Pupil.X == 0 && silentShake.Eye == regularShake.Eye,
+    "strength scales the offset, frequency changes its timing and zero leaves the gaze motion intact");
+
 var interrupted = new EyeMotion(new Random(4));
 for (int tick = 0; tick <= 240; tick++)
 {
@@ -313,11 +321,17 @@ var folder = Path.Combine(Path.GetTempPath(), "CrimsonEye.Tests." + Guid.NewGuid
 var store = new SettingsStore(folder);
 try
 {
-    Check(store.Load().Eye.IdleSeconds == 120, "missing configuration falls back to defaults");
+    Check(store.Load().Eye is { IdleSeconds: 120, StareTremorStrength: 100, StareTremorFrequency: 26 },
+        "missing configuration falls back to defaults");
     var saved = new AppSettings { Style = VisualStyle.Presets[4], Window = new WindowOptions(Fps: 200) };
     store.Save(saved);
     var loaded = store.Load();
     Check(loaded.Style.Palette == Palette.Blood && loaded.Window.Fps == 144, "settings round trip and clamp");
+    store.Save(saved with { Eye = new EyeOptions(StareTremorStrength: 290, StareTremorFrequency: -1) });
+    Check(store.Load().Eye is { StareTremorStrength: 200, StareTremorFrequency: 1 }, "tremor settings are clamped");
+    File.WriteAllText(store.FilePath, """{"eye":{"directStare":false,"pupil":0.35}}""");
+    Check(store.Load().Eye is { DirectStare: false, Pupil: 0.35f, StareTremorStrength: 100, StareTremorFrequency: 26 },
+        "older settings keep the established tremor defaults");
     var blue = crimson with { Name = "Север", AccentRgb = 0x2895FF, Density = 0.45f, Shape = EyeShape.Cat };
     var green = crimson with { Name = "Лес", AccentRgb = 0x32F58B, Effects = new Effects(Glitch: 0.35f), Shape = EyeShape.Round };
     store.Save(saved with { Style = blue, SavedPresets = [blue, green], Eye = new EyeOptions(DirectStare: false) });
@@ -355,6 +369,17 @@ Console.WriteLine("Eye animation, pupil tracking, tear, preset and configuration
 
 Point Orbit(double time, int radius) => center + new Size(
     (int)Math.Round(radius * Math.Cos(time * Math.Tau)), (int)Math.Round(radius * Math.Sin(time * Math.Tau)));
+
+Frame StareFrame(EyeOptions eyeOptions)
+{
+    var eye = new EyeMotion(new Random(4));
+    for (int tick = 0; tick <= 336; tick++)
+    {
+        double now = tick / 60.0;
+        eye.Update(now, Orbit(now, 250), area, eyeOptions);
+    }
+    return eye.Update(5.62, Orbit(5.62, 250), area, eyeOptions);
+}
 
 void Check(bool passed, string name)
 {
