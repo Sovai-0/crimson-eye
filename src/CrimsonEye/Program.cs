@@ -7,13 +7,16 @@ internal static class Program
     {
         Application.SetHighDpiMode(HighDpiMode.PerMonitorV2);
         Application.EnableVisualStyles();
-#pragma warning disable WFO5001 // WinForms dark theming on supported Windows versions.
-        if (!SystemInformation.HighContrast)
-            Application.SetColorMode(SystemColorMode.Dark);
-#pragma warning restore WFO5001
         Application.SetUnhandledExceptionMode(UnhandledExceptionMode.ThrowException);
         try
         {
+            if (args is ["--wallpaper-worker", var prefix, var owner, var path] && int.TryParse(owner, out int process))
+                return WallpaperWorker.Run(prefix, process, path);
+
+#pragma warning disable WFO5001 // WinForms dark theming on supported Windows versions.
+            if (!SystemInformation.HighContrast)
+                Application.SetColorMode(SystemColorMode.Dark);
+#pragma warning restore WFO5001
             if (args.Length == 2 && (args[0] == "--probe-wallpaper" || args[0] == "--probe-window"))
                 return Probe.Run(args[0] == "--probe-wallpaper", args[1]);
 
@@ -25,8 +28,6 @@ internal static class Program
                 return Benchmark.Run(args[0] == "--bench-wallpaper", Math.Clamp(duration, 3, 3600),
                     args[0] == "--bench-resize", args[2]);
 
-            if (args is ["--wallpaper-worker", var prefix, var owner, var path] && int.TryParse(owner, out int process))
-                return WallpaperWorker.Run(prefix, process, path);
             if (args is ["--probe-wallpaper-switch", var report])
                 return Probe.RunWallpaperSwitch(report);
 
