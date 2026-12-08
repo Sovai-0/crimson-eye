@@ -33,6 +33,7 @@ internal sealed class EyeWindow : Form
         this.store = store;
         settings = store.Load();
         Text = "Crimson Eye";
+        WindowTheme.Apply(this);
         Icon = appIcon;
         BackColor = Color.Black;
         ClientSize = new Size(1000, 650);

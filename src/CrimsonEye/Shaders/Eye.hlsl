@@ -147,19 +147,20 @@ float3 pattern(float2 p, uint mode)
         float2 cell = floor(tiled);
         float seed = hash(cell + 31);
         float2 local = frac(tiled) - (0.22 + 0.56 * float2(hash(cell), hash(cell + 83)));
-        float spark = 1 - smoothstep(0.06, 0.28, length(local));
-        float halo = 1 - smoothstep(0.15, 0.46, length(local));
-        return float3(0.73, 0.15, 0.22) * step(0.83, seed) * (0.12 * spark + 0.028 * halo);
+        float distance = length(local);
+        float spark = 1 - smoothstep(0.07, 0.31, distance);
+        float halo = 1 - smoothstep(0.15, 0.46, distance);
+        return float3(0.73, 0.15, 0.22) * step(0.83, seed) * ((0.17 + 0.27 * seed) * spark + 0.055 * halo);
     }
     if (mode == 3)
     {
         float2 tiled = p * 8.0;
         float2 local = abs(frac(tiled + 0.5) - 0.5);
-        float crossing = 1 - smoothstep(0.045, 0.20, max(local.x, local.y));
-        float trace = (1 - smoothstep(0.01, 0.065, min(local.x, local.y))) *
+        float crossing = 1 - smoothstep(0.07, 0.24, max(local.x, local.y));
+        float trace = (1 - smoothstep(0.02, 0.085, min(local.x, local.y))) *
                       smoothstep(0.22, 0.46, max(local.x, local.y));
         float seed = hash(floor(tiled + 0.5));
-        return float3(0.66, 0.13, 0.2) * (0.11 * crossing + (0.035 + 0.055 * seed) * trace);
+        return float3(0.66, 0.13, 0.2) * (0.32 * crossing + (0.08 + 0.10 * seed) * trace);
     }
     return 0;
 }
@@ -173,7 +174,7 @@ float4 DrawEye(float4 pixel : SV_Position) : SV_Target
     if (mode >= 2)
         backdrop = pattern(p, mode);
     if (abs(p.x) >= 1.05)
-        return float4(finishEye(0, 0, backdrop), 1);
+        return float4(mode >= 2 ? finishEye(0, 0, backdrop) : 0, 1);
     float2 edges = lids(p.x, eye.z, pupilMotion.w);
     float xEdge = min(p.x + 0.96, 0.92 - p.x);
     float lidDistance = min(edges.y - p.y, p.y - edges.x);

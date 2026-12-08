@@ -19,25 +19,38 @@ internal static class Probe
         window.Size = new Size(820, 520);
         window.MainMenuStrip!.Items[1].PerformClick();
         var controls = Application.OpenForms.OfType<SettingsWindow>().Single();
-        var tabs = controls.Controls.OfType<TabControl>().Single();
-        tabs.SelectedIndex = 1;
-        var eyeControls = tabs.SelectedTab!.Controls.OfType<TableLayoutPanel>().Single().Controls.OfType<NumericUpDown>().ToArray();
+        FindControls<Button>(controls).Single(button => button.Text == "Глаз").PerformClick();
+        var eyeControls = FindControls<NumericUpDown>(controls).ToArray();
         var strength = eyeControls.Single(field => field.AccessibleName == "Сила дрожи при прямом взгляде, %");
         var frequency = eyeControls.Single(field => field.AccessibleName == "Частота дрожи, смен/с");
         bool tremorDefaults = strength.Value == 100 && frequency.Value == 26;
         strength.Value = 65;
         frequency.Value = 18;
-        tabs.SelectedIndex = 0;
-        var layout = tabs.TabPages[0].Controls.OfType<TableLayoutPanel>().Single();
-        var selector = layout.Controls.OfType<ComboBox>().Single(combo => combo.AccessibleName == "Пресет");
-        var shape = layout.Controls.OfType<ComboBox>().Single(combo => combo.AccessibleName == "Форма глаза");
-        var picker = layout.Controls.OfType<Button>().Single(button => button.AccessibleName == "Цвет глаза");
-        var backgroundPicker = layout.Controls.OfType<Button>().Single(button => button.AccessibleName == "Цвет фона");
-        var background = layout.Controls.OfType<ComboBox>().Single(combo => combo.AccessibleName == "Фон");
+        FindControls<Button>(controls).Single(button => button.Text == "Внешний вид").PerformClick();
+        var selector = FindControls<ComboBox>(controls).Single(combo => combo.AccessibleName == "Пресет");
+        var shape = FindControls<ComboBox>(controls).Single(combo => combo.AccessibleName == "Форма глаза");
+        var picker = FindControls<Button>(controls).Single(button => button.AccessibleName == "Цвет глаза");
+        var backgroundPicker = FindControls<Button>(controls).Single(button => button.AccessibleName == "Цвет фона");
+        var background = FindControls<ComboBox>(controls).Single(combo => combo.AccessibleName == "Фон");
         selector.SelectedIndex = VisualStyle.Presets.Length + 1;
         bool violetSelected = picker.Text == "#A347FF" && backgroundPicker.Text == "#FFA950";
         shape.SelectedIndex = (int)EyeShape.ClassicCatPupil;
         background.SelectedIndex = (int)BackgroundStyle.Grid;
+        using (var enterColor = new System.Windows.Forms.Timer { Interval = 30 })
+        {
+            enterColor.Tick += (_, _) =>
+            {
+                var prompt = Application.OpenForms.Cast<Form>().SingleOrDefault(form => form.Text == "Цвет фона");
+                if (prompt is null)
+                    return;
+                enterColor.Stop();
+                FindControls<TextBox>(prompt).Single(field => field.AccessibleName == "HEX").Text = "#40D8DB";
+                ((Button)prompt.AcceptButton!).PerformClick();
+            };
+            enterColor.Start();
+            backgroundPicker.PerformClick();
+        }
+        bool separateColors = backgroundPicker.Text == "#40D8DB" && picker.Text == "#A347FF";
         using (var enterName = new System.Windows.Forms.Timer { Interval = 30 })
         {
             enterName.Tick += (_, _) =>
@@ -50,12 +63,9 @@ internal static class Probe
                 ((Button)prompt.AcceptButton!).PerformClick();
             };
             enterName.Start();
-            layout.Controls.OfType<Button>().Single(button => button.Text == "Сохранить вид…").PerformClick();
+            FindControls<Button>(controls).Single(button => button.Text == "Сохранить вид…").PerformClick();
         }
         bool savedInList = ((VisualStyle?)selector.SelectedItem)?.Name == "Ночной" && picker.Text == "#A347FF";
-        selector.SelectedIndex = VisualStyle.Presets.Length;
-        bool blueSelected = picker.Text == "#2895FF" && shape.SelectedIndex == (int)EyeShape.Round &&
-            backgroundPicker.Text == "По пресету" && background.SelectedIndex == (int)BackgroundStyle.Classic;
         var sizes = new Stopwatch();
         sizes.Start();
         while (sizes.Elapsed.TotalMilliseconds < 450)
@@ -63,6 +73,17 @@ internal static class Probe
             Application.DoEvents();
             Thread.Sleep(5);
         }
+        using (var image = new Bitmap(controls.Width, controls.Height))
+        {
+            controls.Activate();
+            Application.DoEvents();
+            using var graphics = Graphics.FromImage(image);
+            graphics.CopyFromScreen(controls.Location, Point.Empty, image.Size);
+            image.Save(Path.ChangeExtension(report, ".png"));
+        }
+        selector.SelectedIndex = VisualStyle.Presets.Length;
+        bool blueSelected = picker.Text == "#2895FF" && shape.SelectedIndex == (int)EyeShape.Round &&
+            backgroundPicker.Text == "По пресету" && background.SelectedIndex == (int)BackgroundStyle.Classic;
         var windowMenu = (ToolStripMenuItem)window.MainMenuStrip.Items[2];
         windowMenu.DropDownItems[2].PerformClick();
         bool occlusion = CheckOcclusion(window);
@@ -73,15 +94,18 @@ internal static class Probe
         window.Close();
         var settings = store.Load();
         bool tremorSaved = tremorDefaults && settings.Eye.StareTremorStrength == 65 && settings.Eye.StareTremorFrequency == 18;
-        bool savedLooks = violetSelected && savedInList && blueSelected && settings.Style.EyeRgb == blue.EyeRgb &&
+        bool savedLooks = violetSelected && separateColors && savedInList && blueSelected && settings.Style.EyeRgb == blue.EyeRgb &&
             settings.SavedPresets.Length == 3 && settings.SavedPresets.Any(preset =>
-                preset.Name == "Ночной" && preset.EyeRgb == violet.EyeRgb && preset.BackgroundRgb == violet.BackgroundRgb &&
+                preset.Name == "Ночной" && preset.EyeRgb == violet.EyeRgb && preset.BackgroundRgb == 0x40D8DB &&
                 preset.Background == BackgroundStyle.Grid && preset.Shape == EyeShape.ClassicCatPupil);
         bool passed = fullscreen && occlusion && settings.Window.Placement?.Width == 820 &&
             savedLooks && tremorSaved && settings.Window.Mode == WindowMode.Windowed;
         File.WriteAllText(report, $"Settings restored: {passed}\nFullscreen: {fullscreen}\nFull and partial occlusion distinguished: {occlusion}\nWidth: {settings.Window.Placement?.Width}\nNamed looks and colors: {savedLooks}\nTremor settings: {tremorSaved}\n");
         return passed ? 0 : 1;
     }
+
+    private static IEnumerable<T> FindControls<T>(Control root) where T : Control =>
+        root.Controls.OfType<T>().Concat(root.Controls.Cast<Control>().SelectMany(FindControls<T>));
 
     private static bool CheckOcclusion(Form behind)
     {

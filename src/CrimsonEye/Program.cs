@@ -7,6 +7,10 @@ internal static class Program
     {
         Application.SetHighDpiMode(HighDpiMode.PerMonitorV2);
         Application.EnableVisualStyles();
+#pragma warning disable WFO5001 // WinForms dark theming on supported Windows versions.
+        if (!SystemInformation.HighContrast)
+            Application.SetColorMode(SystemColorMode.Dark);
+#pragma warning restore WFO5001
         Application.SetUnhandledExceptionMode(UnhandledExceptionMode.ThrowException);
         try
         {

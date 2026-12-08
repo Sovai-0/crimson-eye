@@ -4,7 +4,6 @@ internal sealed partial class SettingsWindow : Form
 {
     private readonly Action<AppSettings> apply;
     private readonly List<Action> refresh = [];
-    private readonly TabControl tabs = new() { Dock = DockStyle.Fill };
     private AppSettings settings;
     private bool syncing;
 
@@ -13,13 +12,14 @@ internal sealed partial class SettingsWindow : Form
         this.apply = apply;
         this.settings = settings;
         Text = "Настройки Crimson Eye";
+        WindowTheme.Apply(this);
         StartPosition = FormStartPosition.CenterScreen;
-        ClientSize = new Size(440, 500);
-        MinimumSize = new Size(370, 390);
+        ClientSize = new Size(744, 630);
+        MinimumSize = new Size(610, 460);
         ShowInTaskbar = false;
-        Font = new Font("Segoe UI", 9);
+        Font = SystemFonts.MessageBoxFont;
         AutoScaleMode = AutoScaleMode.Dpi;
-        Controls.Add(tabs);
+        InitializeLayout();
         AddAppearance();
         AddEye();
         AddEffects();
@@ -27,6 +27,7 @@ internal sealed partial class SettingsWindow : Form
         AddWindow();
         AddWallpaper();
         RefreshSettings(settings);
+        ShowPage(0, animate: false);
     }
 
     public void RefreshSettings(AppSettings updated)
@@ -54,8 +55,9 @@ internal sealed partial class SettingsWindow : Form
 
     private void AddAppearance()
     {
-        var form = Page("Вид");
-        var selector = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 128, DropDownWidth = 275,
+        var form = Page("Внешний вид");
+        Section(form, "Пресеты");
+        var selector = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, DropDownWidth = 275,
             AccessibleName = "Пресет" };
         Row(form, "Пресет", selector);
         selector.SelectedIndexChanged += (_, _) =>
@@ -75,12 +77,14 @@ internal sealed partial class SettingsWindow : Form
                 preset.Name.Equals(settings.Style.Name, StringComparison.OrdinalIgnoreCase));
         });
 
-        Button(form, "Сохранить вид…", SaveAppearance);
-        Button(form, "Вернуть Crimson", () =>
+        var actions = ActionRow(form);
+        actions.Controls.Add(ActionButton("Сохранить вид…", SaveAppearance));
+        actions.Controls.Add(ActionButton("Вернуть Crimson", () =>
         {
             Change(settings with { Style = VisualStyle.Presets[0] });
             RefreshSettings(settings);
-        });
+        }));
+        Section(form, "Глаз и фон");
         var background = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, AccessibleName = "Фон" };
         background.Items.AddRange(["Классический", "Чёрный", "Звёздная пыль", "Цифровая сетка"]);
         Row(form, "Фон", background);
@@ -92,7 +96,7 @@ internal sealed partial class SettingsWindow : Form
         };
         AddColor(form, "Цвет глаза", style => style.EyeRgb, (style, rgb) => style with { EyeRgb = rgb });
         AddColor(form, "Цвет фона", style => style.BackgroundRgb, (style, rgb) => style with { BackgroundRgb = rgb });
-        var shape = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 128, AccessibleName = "Форма глаза" };
+        var shape = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, AccessibleName = "Форма глаза" };
         shape.Items.AddRange(["Классический", "Круглый", "Узкий", "Кошачий", "Кошачий зрачок"]);
         Row(form, "Форма глаза", shape);
         refresh.Add(() => shape.SelectedIndex = (int)settings.Style.Shape);
@@ -101,6 +105,7 @@ internal sealed partial class SettingsWindow : Form
             if (!syncing && shape.SelectedIndex >= 0)
                 Style(style => style with { Shape = (EyeShape)shape.SelectedIndex });
         };
+        Section(form, "Отрисовка");
         Checkbox(form, "Рисовать символами", () => settings.Style.Ascii, value => Style(style => style with { Ascii = value }));
         Percent(form, "Плотность символов", () => settings.Style.Density, value => Style(style => style with { Density = value }));
         Percent(form, "Яркость", () => settings.Style.Brightness, value => Style(style => style with { Brightness = value }));
@@ -111,31 +116,24 @@ internal sealed partial class SettingsWindow : Form
     private void AddColor(TableLayoutPanel form, string label, Func<VisualStyle, int?> get,
         Func<VisualStyle, int?, VisualStyle> set)
     {
-        var picker = new Button { Width = 96, AccessibleName = label };
+        var picker = new ColorButton { AccessibleName = label };
         Row(form, label, picker);
-        var reset = new Button { AutoSize = true, Text = $"Сбросить {label.ToLowerInvariant()}" };
-        Wide(form, reset);
 
         refresh.Add(() =>
         {
             var color = PresetColor(get(settings.Style));
-            picker.BackColor = color;
-            picker.ForeColor = 299 * color.R + 587 * color.G + 114 * color.B >= 150000 ? Color.Black : Color.White;
+            picker.SetSwatch(color);
             picker.Text = get(settings.Style) is int rgb ? $"#{rgb:X6}" : "По пресету";
-            reset.Enabled = get(settings.Style).HasValue;
         });
         picker.Click += (_, _) =>
         {
-            using var dialog = new ColorDialog { Color = PresetColor(get(settings.Style)), FullOpen = true, AnyColor = true, SolidColorOnly = true };
-            if (dialog.ShowDialog(this) != DialogResult.OK)
-                return;
-            Style(style => set(style, dialog.Color.ToArgb() & 0xFFFFFF));
-            RefreshSettings(settings);
-        };
-        reset.Click += (_, _) =>
-        {
-            Style(style => set(style, null));
-            RefreshSettings(settings);
+            int? current = get(settings.Style);
+            using var dialog = new TintDialog(label, PresetColor(current), current.HasValue);
+            if (dialog.ShowDialog(this) == DialogResult.OK)
+            {
+                Style(style => set(style, dialog.Rgb));
+                RefreshSettings(settings);
+            }
         };
     }
 
@@ -158,14 +156,19 @@ internal sealed partial class SettingsWindow : Form
         {
             Text = "Сохранить вид", Font = Font, AutoScaleMode = AutoScaleMode.Dpi,
             StartPosition = FormStartPosition.CenterParent, FormBorderStyle = FormBorderStyle.FixedDialog,
-            ClientSize = new Size(335, 112), ShowInTaskbar = false, MinimizeBox = false, MaximizeBox = false
+            ClientSize = new Size(380, 134), ShowInTaskbar = false, MinimizeBox = false, MaximizeBox = false,
+            BackColor = Surface, ForeColor = TextColor
         };
-        var fields = new TableLayoutPanel { ColumnCount = 1, Dock = DockStyle.Fill, Padding = new Padding(10) };
-        var nameField = new TextBox { Dock = DockStyle.Top, AccessibleName = "Имя вида", MaxLength = VisualStyle.MaxPresetNameLength };
+        var fields = new TableLayoutPanel { ColumnCount = 1, Dock = DockStyle.Fill, Padding = new Padding(16) };
+        WindowTheme.Apply(dialog);
+        var nameField = new TextBox { Dock = DockStyle.Top, AccessibleName = "Имя вида", MaxLength = VisualStyle.MaxPresetNameLength,
+            BackColor = Field, ForeColor = TextColor };
         if (settings.SavedPresets.Any(preset => preset.Name == settings.Style.Name))
             nameField.Text = settings.Style.Name;
-        var save = new Button { AutoSize = true, Text = "Сохранить", DialogResult = DialogResult.OK };
-        var cancel = new Button { AutoSize = true, Text = "Отмена", DialogResult = DialogResult.Cancel };
+        var save = FlatButton("Сохранить", field: true);
+        save.DialogResult = DialogResult.OK;
+        var cancel = FlatButton("Отмена");
+        cancel.DialogResult = DialogResult.Cancel;
         var actions = new FlowLayoutPanel { AutoSize = true, FlowDirection = FlowDirection.RightToLeft, Dock = DockStyle.Top };
         actions.Controls.AddRange([cancel, save]);
         fields.Controls.Add(new Label { Text = "Имя вида", AutoSize = true });
@@ -208,16 +211,19 @@ internal sealed partial class SettingsWindow : Form
     private void AddEye()
     {
         var form = Page("Глаз");
+        Section(form, "Движение");
         Percent(form, "Размер зрачка", () => settings.Eye.Pupil, value => Eye(eye => eye with { Pupil = value }));
         Percent(form, "Скорость взгляда", () => settings.Eye.GazeSpeed, value => Eye(eye => eye with { GazeSpeed = value }));
         Checkbox(form, "Автоматическое моргание", () => settings.Eye.AutoBlink, value => Eye(eye => eye with { AutoBlink = value }));
         Checkbox(form, "Микродвижения", () => settings.Eye.MicroMovements, value => Eye(eye => eye with { MicroMovements = value }));
-        Checkbox(form, "Прямой взгляд после долгого движения мыши", () => settings.Eye.DirectStare,
+        Section(form, "Прямой взгляд");
+        Checkbox(form, "Включать после долгого движения мыши", () => settings.Eye.DirectStare,
             value => Eye(eye => eye with { DirectStare = value }));
         Number(form, "Сила дрожи при прямом взгляде, %", 0, EyeOptions.MaxStareTremorStrength,
             () => settings.Eye.StareTremorStrength, value => Eye(eye => eye with { StareTremorStrength = value }));
         Number(form, "Частота дрожи, смен/с", 1, EyeOptions.MaxStareTremorFrequency,
             () => settings.Eye.StareTremorFrequency, value => Eye(eye => eye with { StareTremorFrequency = value }));
+        Section(form, "Комфорт");
         Checkbox(form, "Меньше движения и мерцания", () => settings.Eye.ReducedMotion, value => Eye(eye => eye with { ReducedMotion = value }));
         Number(form, "Закрывать при простое, с (0 — выкл.)", 0, 3600, () => settings.Eye.IdleSeconds,
             value => Eye(eye => eye with { IdleSeconds = value }));
@@ -250,7 +256,7 @@ internal sealed partial class SettingsWindow : Form
     private void AddWindow()
     {
         var form = Page("Окно");
-        var mode = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 150 };
+        var mode = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList };
         mode.Items.AddRange(["Обычное окно", "Без рамок", "Во весь экран"]);
         Row(form, "Режим окна", mode);
         mode.SelectedIndexChanged += (_, _) =>
@@ -269,48 +275,18 @@ internal sealed partial class SettingsWindow : Form
 
     partial void AddWallpaper();
 
-    private TableLayoutPanel Page(string title)
-    {
-        var page = new TabPage(title) { AutoScroll = true };
-        var form = new TableLayoutPanel { AutoSize = true, ColumnCount = 2, Dock = DockStyle.Top, Padding = new Padding(10) };
-        form.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 65));
-        form.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 35));
-        page.Controls.Add(form);
-        tabs.TabPages.Add(page);
-        return form;
-    }
-
-    private static void Row(TableLayoutPanel form, string label, Control control)
-    {
-        int row = form.RowCount++;
-        form.Controls.Add(new Label { AutoSize = true, Text = label, Anchor = AnchorStyles.Left }, 0, row);
-        form.Controls.Add(control, 1, row);
-    }
-
-    private static void Wide(TableLayoutPanel form, Control control)
-    {
-        form.Controls.Add(control, 0, form.RowCount++);
-        form.SetColumnSpan(control, 2);
-    }
-
     private void Checkbox(TableLayoutPanel form, string text, Func<bool> get, Action<bool> set)
     {
-        var field = new CheckBox { AutoSize = true, Text = text };
+        var field = new CheckBox { AutoSize = true, Text = text, Margin = new Padding(4, 6, 4, 6) };
         Wide(form, field);
         refresh.Add(() => field.Checked = get());
         field.CheckedChanged += (_, _) => { if (!syncing) set(field.Checked); };
     }
 
-    private static void Button(TableLayoutPanel form, string text, Action click)
-    {
-        var button = new Button { AutoSize = true, Text = text };
-        Wide(form, button);
-        button.Click += (_, _) => click();
-    }
-
     private void Number(TableLayoutPanel form, string text, int min, int max, Func<int> get, Action<int> set)
     {
-        var field = new NumericUpDown { Minimum = min, Maximum = max, Width = 80, AccessibleName = text };
+        var field = new NumericUpDown { Minimum = min, Maximum = max, Width = 80, AccessibleName = text,
+            BackColor = Field, ForeColor = TextColor };
         Row(form, text, field);
         refresh.Add(() => field.Value = Math.Clamp(get(), min, max));
         field.ValueChanged += (_, _) => { if (!syncing) set((int)field.Value); };
