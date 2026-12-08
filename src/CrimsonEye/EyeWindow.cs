@@ -10,6 +10,7 @@ internal sealed class EyeWindow : Form
     private readonly EyeScene eye = new();
     private readonly MenuStrip menu = new();
     private readonly Surface panel = new();
+    private readonly Icon appIcon = new(typeof(EyeWindow), "Assets.CrimsonEye.ico");
     private readonly NotifyIcon tray = new();
     private readonly System.Windows.Forms.Timer saveTimer = new() { Interval = 450 };
     private readonly System.Windows.Forms.Timer occlusionTimer = new() { Interval = 380 };
@@ -32,7 +33,7 @@ internal sealed class EyeWindow : Form
         this.store = store;
         settings = store.Load();
         Text = "Crimson Eye";
-        Icon = SystemIcons.Application;
+        Icon = appIcon;
         BackColor = Color.Black;
         ClientSize = new Size(1000, 650);
         MinimumSize = new Size(320, 240);
@@ -219,7 +220,7 @@ internal sealed class EyeWindow : Form
             settingsWindow.Activate();
             return;
         }
-        settingsWindow = new SettingsWindow(settings, ApplySettings);
+        settingsWindow = new SettingsWindow(settings, ApplySettings) { Icon = appIcon };
         settingsWindow.Show();
     }
 
@@ -344,6 +345,7 @@ internal sealed class EyeWindow : Form
             panel.ContextMenuStrip?.Dispose();
             tray.ContextMenuStrip?.Dispose();
             tray.Dispose();
+            appIcon.Dispose();
         }
         base.Dispose(disposing);
     }
