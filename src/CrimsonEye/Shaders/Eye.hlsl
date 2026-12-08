@@ -8,7 +8,8 @@ cbuffer Frame : register(b0)
     float4 fxMore;
     float4 style;
     float4 grid;
-    float4 accent;
+    float4 eyeTint;
+    float4 backgroundTint;
     float4 drops[6];
 };
 
@@ -97,42 +98,82 @@ float3 tearDrops(float2 p)
     return light;
 }
 
-float3 applyAccent(float3 color)
+float3 applyTint(float3 color, float3 tint)
 {
     float lightest = max(color.r, max(color.g, color.b));
     float darkest = min(color.r, min(color.g, color.b));
-    return darkest + (lightest - darkest) * accent.rgb;
+    return darkest + (lightest - darkest) * tint;
 }
 
-float3 applyPalette(float3 color, float3 tears)
+float3 paletteColor(float3 color)
 {
-    if (accent.w > 0.5)
-        color = applyAccent(color) + tears;
-    else
-        color += tears;
     float brightness = max(color.r, max(color.g, color.b));
     float neutral = dot(color, float3(0.25, 0.65, 0.1));
-    if (accent.w <= 0.5)
-    {
-        if (style.x == 2)
-            color = float3(0.16 * brightness, brightness, 0.20 * neutral);
-        else if (style.x == 3)
-            color = brightness * float3(0.94, 0.95, 0.97);
-        else if (style.x == 4)
-            color = float3(0.73 * brightness, 0.16 * neutral, 0.21 * neutral);
-        else if (style.x == 5)
-            color = float3(0.22 * neutral, 0.68 * brightness, brightness);
-    }
+    if (style.x == 2)
+        return float3(0.16 * brightness, brightness, 0.20 * neutral);
+    if (style.x == 3)
+        return brightness * float3(0.94, 0.95, 0.97);
+    if (style.x == 4)
+        return float3(0.73 * brightness, 0.16 * neutral, 0.21 * neutral);
+    if (style.x == 5)
+        return float3(0.22 * neutral, 0.68 * brightness, brightness);
+    return color;
+}
+
+float3 tone(float3 color)
+{
     color = lerp(dot(color, float3(0.25, 0.65, 0.1)).xxx, color, 2 * ascii.w);
     color = pow(saturate(color), lerp(1.45, 0.62, ascii.z)) * lerp(0.37, 1.55, ascii.y);
     return saturate(color);
 }
 
+uint backgroundMode() { return (uint)backgroundTint.w >> 1; }
+bool hasBackgroundTint() { return ((uint)backgroundTint.w & 1) != 0; }
+
+float3 finishEye(float3 color, float3 tears, float3 backdrop)
+{
+    if (eyeTint.w <= 0.5 && !hasBackgroundTint())
+        return tone(paletteColor(color + backdrop + tears));
+    color = eyeTint.w > 0.5 ? applyTint(color, eyeTint.rgb) + tears : paletteColor(color + tears);
+    backdrop = hasBackgroundTint() ? applyTint(backdrop, backgroundTint.rgb) : paletteColor(backdrop);
+    return tone(color + backdrop);
+}
+
+float3 pattern(float2 p, uint mode)
+{
+    if (mode == 2)
+    {
+        float2 tiled = p * 19;
+        float2 cell = floor(tiled);
+        float seed = hash(cell + 31);
+        float2 local = frac(tiled) - (0.22 + 0.56 * float2(hash(cell), hash(cell + 83)));
+        float spark = 1 - smoothstep(0.06, 0.28, length(local));
+        float halo = 1 - smoothstep(0.15, 0.46, length(local));
+        return float3(0.73, 0.15, 0.22) * step(0.83, seed) * (0.12 * spark + 0.028 * halo);
+    }
+    if (mode == 3)
+    {
+        float2 tiled = p * 8.0;
+        float2 local = abs(frac(tiled + 0.5) - 0.5);
+        float crossing = 1 - smoothstep(0.045, 0.20, max(local.x, local.y));
+        float trace = (1 - smoothstep(0.01, 0.065, min(local.x, local.y))) *
+                      smoothstep(0.22, 0.46, max(local.x, local.y));
+        float seed = hash(floor(tiled + 0.5));
+        return float3(0.66, 0.13, 0.2) * (0.11 * crossing + (0.035 + 0.055 * seed) * trace);
+    }
+    return 0;
+}
+
 float4 DrawEye(float4 pixel : SV_Position) : SV_Target
 {
     float2 p = world(pixel.xy * view.xy / ceil(view.xy * 0.5));
+    uint mode = backgroundMode();
+    float3 backdrop = 0;
+    [branch]
+    if (mode >= 2)
+        backdrop = pattern(p, mode);
     if (abs(p.x) >= 1.05)
-        return float4(0, 0, 0, 1);
+        return float4(finishEye(0, 0, backdrop), 1);
     float2 edges = lids(p.x, eye.z, pupilMotion.w);
     float xEdge = min(p.x + 0.96, 0.92 - p.x);
     float lidDistance = min(edges.y - p.y, p.y - edges.x);
@@ -145,27 +186,33 @@ float4 DrawEye(float4 pixel : SV_Position) : SV_Target
     float roots = noise(float2(p.x * 190, p.y * 13));
     float rim = exp(-abs(p.y - edges.y) * (58 + 47 * roots));
     rim += 0.84 * exp(-abs(p.y - edges.x) * 76);
-    float scattered = smoothstep(0.79, 0.99, noise(p * 52)) * 0.15;
     float upperLid = exp(-pow((p.y - edges.y - 0.033) / 0.044, 2.0));
     float lowerLid = exp(-pow((p.y - edges.x + 0.025) / 0.028, 2.0));
     float lashes = pow(roots, 5) * gx * exp(-abs(p.y - edges.y - 0.013) * 43)
                    * smoothstep(0.74, 0.22, abs(p.x + 0.12));
-    float skin = gx * gy * (0.012 + grain * 0.14 + 0.088 * upperFold +
-                  0.067 * lowerFold + 0.32 * rim + 0.12 * upperLid + 0.14 * lowerLid + scattered);
-    skin *= 1 - 0.76 * lashes;
+    float shadow = gx * gy * (1 - 0.76 * lashes);
+    float skin = shadow * (0.088 * upperFold + 0.067 * lowerFold + 0.32 * rim + 0.12 * upperLid + 0.14 * lowerLid);
     float3 outer = float3(0.84, 0.28, 0.33) * skin;
+    [branch]
+    if (mode == 0)
+    {
+        float scattered = smoothstep(0.79, 0.99, noise(p * 52)) * 0.15;
+        backdrop = float3(0.84, 0.28, 0.33) * shadow * (0.012 + grain * 0.14 + scattered);
+    }
     outer += float3(0.58, 0.15, 0.12) * gx * 0.065 * lowerFold * grain;
-    if (style.x <= 1)
+    if (style.x <= 1 && mode == 0)
     {
         float cheek = noise(p * float2(8, 15) + float2(7, 11));
         float skinGrain = smoothstep(0.35, 0.9, cheek) * (0.4 + 0.6 * grain);
-        outer += float3(0.50, 0.075, 0.095) * (0.12 * upperLid + 0.16 * lowerLid + 0.19 * skinGrain) * gx * gy;
+        backdrop += float3(0.50, 0.075, 0.095) * 0.19 * skinGrain * gx * gy;
     }
+    if (style.x <= 1)
+        outer += float3(0.50, 0.075, 0.095) * (0.12 * upperLid + 0.16 * lowerLid) * gx * gy;
 
     float3 tears = style.w > 0.5 ? tearDrops(p) * (1 - opening) : 0;
     [branch]
     if (opening <= 0)
-        return float4(applyPalette(outer, tears), 1);
+        return float4(finishEye(outer, tears, backdrop), 1);
 
     float edgeShade = smoothstep(0.001, 0.09, lidDistance);
     float sph = 1 - saturate(dot(p * float2(0.74, 1.7), p * float2(0.74, 1.7)));
@@ -237,7 +284,7 @@ float4 DrawEye(float4 pixel : SV_Position) : SV_Target
     }
     inner *= 0.44 + 0.56 * smoothstep(-0.001, 0.07, edges.y - p.y);
     inner *= 0.68 + 0.32 * gx;
-    return float4(applyPalette(lerp(outer, inner, opening), tears), 1);
+    return float4(finishEye(lerp(outer, inner, opening), tears, backdrop * (1 - opening)), 1);
 }
 
 float3 sampleScene(float2 pixel)
@@ -257,15 +304,16 @@ float4 DrawCells(float4 pixel : SV_Position) : SV_Target
     float2 p = world(center);
     float2 edges = lids(p.x, eye.z, pupilMotion.w);
     float outside = max(max(edges.x - p.y, p.y - edges.y), abs(p.x) - 0.94);
-    if (style.x <= 1 && fxMore.x > 0.001 && outside > 0.02)
+    bool classic = backgroundMode() == 0;
+    if (classic && style.x <= 1 && fxMore.x > 0.001 && outside > 0.02)
     {
         float flakes = noise(p * float2(12, 16) + 17.8) * 0.66 + noise(p * float2(24, 23) + 5.2) * 0.34;
         float focus = smoothstep(0.025, 0.09, outside) * (1 - smoothstep(0.16, 0.49, outside));
         float patch = smoothstep(0.57, 0.84, flakes) * focus * min(1, fxMore.x * 3.5);
         float red = smoothstep(0.36, 0.68, noise(p * float2(7, 9) + 24.6));
         float3 ink = lerp(float3(0.85, 0.78, 0.77), float3(0.56, 0.07, 0.105), red);
-        if (accent.w > 0.5)
-            ink = applyAccent(ink);
+        if (hasBackgroundTint())
+            ink = applyTint(ink, backgroundTint.rgb);
         color = max(color, ink * patch * (0.64 + 0.36 * hash(index)));
     }
     float value = max(color.r, max(color.g, color.b));
@@ -274,14 +322,14 @@ float4 DrawCells(float4 pixel : SV_Position) : SV_Target
     atlas.GetDimensions(aw, ah);
     uint glyphIndex = (uint)round(density * (aw / 12 - 1));
     float noiseSeed = hash(index * 0.37 + 73.14);
-    if (outside > 0.018 && value < 0.12 && noiseSeed > 0.953 - fxMore.x * 0.037 && fxMore.x > 0.001)
+    if (classic && outside > 0.018 && value < 0.12 && noiseSeed > 0.953 - fxMore.x * 0.037 && fxMore.x > 0.001)
     {
         float field = saturate(1 - length((center - view.xy * 0.5) / view.xy * float2(1.8, 1.2)));
         float3 tint = style.x == 2 ? float3(0.15, 1, 0.31) :
                      style.x == 3 ? 0.82.xxx :
                      style.x == 5 ? float3(0.19, 0.66, 1) : float3(0.81, 0.24, 0.29);
-        if (accent.w > 0.5)
-            tint = applyAccent(float3(0.81, 0.24, 0.29));
+        if (hasBackgroundTint())
+            tint = applyTint(float3(0.81, 0.24, 0.29), backgroundTint.rgb);
         color += tint * fxMore.x * (0.07 + 0.17 * field);
         glyphIndex = 5 + (uint)(hash(index) * 12);
     }

@@ -10,8 +10,8 @@ internal static class Probe
     {
         var folder = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(report))!, "probe-settings");
         var store = new SettingsStore(folder);
-        var blue = VisualStyle.Presets[0] with { Name = "Морской", AccentRgb = 0x2895FF, Shape = EyeShape.Round };
-        var violet = VisualStyle.Presets[4] with { Name = "Сумерки", AccentRgb = 0xA347FF };
+        var blue = VisualStyle.Presets[0] with { Name = "Морской", EyeRgb = 0x2895FF, Shape = EyeShape.Round };
+        var violet = VisualStyle.Presets[4] with { Name = "Сумерки", EyeRgb = 0xA347FF, BackgroundRgb = 0xFFA950 };
         store.Save(new AppSettings { SavedPresets = [blue, violet] });
         using var window = new EyeWindow(store);
         window.Show();
@@ -31,10 +31,13 @@ internal static class Probe
         var layout = tabs.TabPages[0].Controls.OfType<TableLayoutPanel>().Single();
         var selector = layout.Controls.OfType<ComboBox>().Single(combo => combo.AccessibleName == "Пресет");
         var shape = layout.Controls.OfType<ComboBox>().Single(combo => combo.AccessibleName == "Форма глаза");
-        var picker = layout.Controls.OfType<Button>().Single(button => button.AccessibleName == "Выбрать основной цвет");
+        var picker = layout.Controls.OfType<Button>().Single(button => button.AccessibleName == "Цвет глаза");
+        var backgroundPicker = layout.Controls.OfType<Button>().Single(button => button.AccessibleName == "Цвет фона");
+        var background = layout.Controls.OfType<ComboBox>().Single(combo => combo.AccessibleName == "Фон");
         selector.SelectedIndex = VisualStyle.Presets.Length + 1;
-        bool violetSelected = picker.Text == "#A347FF";
+        bool violetSelected = picker.Text == "#A347FF" && backgroundPicker.Text == "#FFA950";
         shape.SelectedIndex = (int)EyeShape.ClassicCatPupil;
+        background.SelectedIndex = (int)BackgroundStyle.Grid;
         using (var enterName = new System.Windows.Forms.Timer { Interval = 30 })
         {
             enterName.Tick += (_, _) =>
@@ -51,7 +54,8 @@ internal static class Probe
         }
         bool savedInList = ((VisualStyle?)selector.SelectedItem)?.Name == "Ночной" && picker.Text == "#A347FF";
         selector.SelectedIndex = VisualStyle.Presets.Length;
-        bool blueSelected = picker.Text == "#2895FF" && shape.SelectedIndex == (int)EyeShape.Round;
+        bool blueSelected = picker.Text == "#2895FF" && shape.SelectedIndex == (int)EyeShape.Round &&
+            backgroundPicker.Text == "По пресету" && background.SelectedIndex == (int)BackgroundStyle.Classic;
         var sizes = new Stopwatch();
         sizes.Start();
         while (sizes.Elapsed.TotalMilliseconds < 450)
@@ -69,9 +73,10 @@ internal static class Probe
         window.Close();
         var settings = store.Load();
         bool tremorSaved = tremorDefaults && settings.Eye.StareTremorStrength == 65 && settings.Eye.StareTremorFrequency == 18;
-        bool savedLooks = violetSelected && savedInList && blueSelected && settings.Style.AccentRgb == blue.AccentRgb &&
+        bool savedLooks = violetSelected && savedInList && blueSelected && settings.Style.EyeRgb == blue.EyeRgb &&
             settings.SavedPresets.Length == 3 && settings.SavedPresets.Any(preset =>
-                preset.Name == "Ночной" && preset.AccentRgb == violet.AccentRgb && preset.Shape == EyeShape.ClassicCatPupil);
+                preset.Name == "Ночной" && preset.EyeRgb == violet.EyeRgb && preset.BackgroundRgb == violet.BackgroundRgb &&
+                preset.Background == BackgroundStyle.Grid && preset.Shape == EyeShape.ClassicCatPupil);
         bool passed = fullscreen && occlusion && settings.Window.Placement?.Width == 820 &&
             savedLooks && tremorSaved && settings.Window.Mode == WindowMode.Windowed;
         File.WriteAllText(report, $"Settings restored: {passed}\nFullscreen: {fullscreen}\nFull and partial occlusion distinguished: {occlusion}\nWidth: {settings.Window.Placement?.Width}\nNamed looks and colors: {savedLooks}\nTremor settings: {tremorSaved}\n");
@@ -112,7 +117,8 @@ internal static class Probe
     {
         var folder = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(report))!, "probe-wallpaper");
         var store = new SettingsStore(folder);
-        store.Save(new AppSettings { Style = VisualStyle.Presets[0] with { AccentRgb = 0x2895FF } });
+        store.Save(new AppSettings { Style = VisualStyle.Presets[0] with
+            { EyeRgb = 0x2895FF, BackgroundRgb = 0xE2772B, Background = BackgroundStyle.Stars } });
         using var window = new EyeWindow(store);
         window.Show();
         window.StartWallpaper();
@@ -228,8 +234,17 @@ internal static class Probe
         foreach (var (name, rgb) in new[] { ("blue", 0x2895FF), ("green", 0x32F58B), ("violet", 0xA347FF) })
         {
             var colored = calm;
-            (crimson with { AccentRgb = rgb }).Apply(ref colored, false, 0);
+            (crimson with { EyeRgb = rgb, BackgroundRgb = rgb }).Apply(ref colored, false, 0);
             renderer.Draw(size, colored, Path.ChangeExtension(report, $".accent-{name}.png"));
+        }
+        foreach (var background in Enum.GetValues<BackgroundStyle>())
+        {
+            var themed = calm;
+            var look = crimson with { Background = background, EyeRgb = 0xFF5977, BackgroundRgb = 0x34CFFF };
+            look.Apply(ref themed, false, 0);
+            renderer.Draw(size, themed, Path.ChangeExtension(report, $".background-{background}.png"));
+            themed.Ascii.X = 0;
+            renderer.Draw(size, themed, Path.ChangeExtension(report, $".background-{background}-smooth.png"));
         }
         calm.View.W = 0.30f;
         renderer.Draw(size, calm, Path.ChangeExtension(report, ".density30.png"));

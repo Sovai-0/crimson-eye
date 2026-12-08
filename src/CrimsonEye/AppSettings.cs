@@ -65,7 +65,10 @@ internal sealed record AppSettings
             Name = name[..Math.Min(name.Length, VisualStyle.MaxPresetNameLength)],
             Palette = Enum.IsDefined(style.Palette) ? style.Palette : Palette.Crimson,
             Shape = Enum.IsDefined(style.Shape) ? style.Shape : EyeShape.Classic,
-            AccentRgb = style.AccentRgb is >= 0 and <= 0xFFFFFF ? style.AccentRgb : null,
+            Background = Enum.IsDefined(style.Background) ? style.Background : BackgroundStyle.Classic,
+            EyeRgb = ValidRgb(style.EyeRgb ?? style.AccentRgb),
+            BackgroundRgb = ValidRgb(style.BackgroundRgb ?? style.AccentRgb),
+            AccentRgb = null,
             Density = Unit(style.Density, 0.76f), Brightness = Unit(style.Brightness, 0.55f),
             Contrast = Unit(style.Contrast, 0.49f), Saturation = Unit(style.Saturation, 0.55f),
             Effects = new Effects(Unit(effects.Crt), Unit(effects.Bloom), Unit(effects.Glitch),
@@ -75,6 +78,7 @@ internal sealed record AppSettings
         };
     }
 
+    private static int? ValidRgb(int? rgb) => rgb is >= 0 and <= 0xFFFFFF ? rgb : null;
     private static float Unit(float value, float fallback = 0) => float.IsFinite(value) ? Math.Clamp(value, 0, 1) : fallback;
 }
 

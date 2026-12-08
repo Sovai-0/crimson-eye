@@ -332,26 +332,42 @@ try
     File.WriteAllText(store.FilePath, """{"eye":{"directStare":false,"pupil":0.35}}""");
     Check(store.Load().Eye is { DirectStare: false, Pupil: 0.35f, StareTremorStrength: 100, StareTremorFrequency: 26 },
         "older settings keep the established tremor defaults");
-    var blue = crimson with { Name = "Север", AccentRgb = 0x2895FF, Density = 0.45f, Shape = EyeShape.Cat };
-    var green = crimson with { Name = "Лес", AccentRgb = 0x32F58B, Effects = new Effects(Glitch: 0.35f), Shape = EyeShape.Round };
+    var blue = crimson with { Name = "Север", EyeRgb = 0x2895FF, BackgroundRgb = 0xFF9900,
+        Background = BackgroundStyle.Stars, Density = 0.45f, Shape = EyeShape.Cat };
+    var green = crimson with { Name = "Лес", EyeRgb = 0x32F58B, Background = BackgroundStyle.Grid,
+        Effects = new Effects(Glitch: 0.35f), Shape = EyeShape.Round };
     store.Save(saved with { Style = blue, SavedPresets = [blue, green], Eye = new EyeOptions(DirectStare: false) });
     loaded = store.Load();
-    Check(loaded.Style.AccentRgb == blue.AccentRgb && loaded.SavedPresets.Length == 2 &&
+    Check(loaded.Style == loaded.SavedPresets[0] && loaded.Style.EyeRgb == blue.EyeRgb &&
+        loaded.Style.BackgroundRgb == blue.BackgroundRgb && loaded.Style.Background == BackgroundStyle.Stars &&
+        loaded.SavedPresets.Length == 2 && loaded.SavedPresets[1].Background == BackgroundStyle.Grid &&
+        loaded.SavedPresets[1].BackgroundRgb is null &&
         loaded.Style.Shape == EyeShape.Cat && loaded.SavedPresets[1].Shape == EyeShape.Round && !loaded.Eye.DirectStare &&
-        loaded.SavedPresets[0].Density == blue.Density && loaded.SavedPresets[1].AccentRgb == green.AccentRgb &&
+        loaded.SavedPresets[0].Density == blue.Density && loaded.SavedPresets[1].EyeRgb == green.EyeRgb &&
         loaded.SavedPresets[1].Effects?.Glitch == 0.35f, "selected color and named looks round-trip separately");
     Frame colorFrame = Frame.Initial(0);
     blue.Apply(ref colorFrame, false, 0);
     Check(colorFrame.Pupil.Z == (int)EyeShape.Cat, "the chosen eye shape reaches the renderer");
-    Check(colorFrame.Accent == new Vector4(40 / 255f, 149 / 255f, 1, 1), "custom color reaches the renderer");
-    (crimson with { AccentRgb = 0 }).Apply(ref colorFrame, false, 0);
-    Check(colorFrame.Accent == new Vector4(0, 0, 0, 1), "black is an explicit custom color");
+    Check(colorFrame.EyeTint == new Vector4(40 / 255f, 149 / 255f, 1, 1) &&
+        colorFrame.BackgroundTint == new Vector4(1, 0.60f, 0, 5), "layer colors and background reach the renderer");
+    (crimson with { EyeRgb = 0 }).Apply(ref colorFrame, false, 0);
+    Check(colorFrame.EyeTint == new Vector4(0, 0, 0, 1) && colorFrame.BackgroundTint == Vector4.Zero,
+        "black is an explicit custom color and background is independent");
     crimson.Apply(ref colorFrame, false, 0);
-    Check(colorFrame.Accent == Vector4.Zero, "the original palette clears the color override");
+    Check(colorFrame.EyeTint == Vector4.Zero && colorFrame.BackgroundTint == Vector4.Zero,
+        "the original palette clears the color overrides");
 
-    store.Save(saved with { Style = blue with { AccentRgb = 0x1000000 }, CustomPreset = VisualStyle.Presets[4] });
+    File.WriteAllText(store.FilePath,
+        """{"style":{"accentRgb":2659839},"savedPresets":[{"name":"Старый","accentRgb":0}]}""");
+    var migratedColors = store.Load();
+    Check(migratedColors.Style is { EyeRgb: 0x2895FF, BackgroundRgb: 0x2895FF, AccentRgb: null } &&
+        migratedColors.SavedPresets is [{ EyeRgb: 0, BackgroundRgb: 0, AccentRgb: null }], "legacy color migrates to both layers");
+    store.Save(migratedColors with { Style = migratedColors.Style with { BackgroundRgb = null } });
+    Check(store.Load().Style is { EyeRgb: 0x2895FF, BackgroundRgb: null }, "resetting one migrated color persists");
+
+    store.Save(saved with { Style = blue with { EyeRgb = 0x1000000, Background = (BackgroundStyle)42 }, CustomPreset = VisualStyle.Presets[4] });
     var legacy = store.Load();
-    Check(legacy.Style.AccentRgb is null && legacy.CustomPreset is null && legacy.SavedPresets is
+    Check(legacy.Style is { EyeRgb: null, Background: BackgroundStyle.Classic } && legacy.CustomPreset is null && legacy.SavedPresets is
         [{ Name: "Свой пресет", Palette: Palette.Blood, Shape: EyeShape.Classic }], "legacy presets retain the classic eye");
     store.Save(legacy);
     Check(store.Load().SavedPresets.Length == 1, "migration is idempotent across restarts");

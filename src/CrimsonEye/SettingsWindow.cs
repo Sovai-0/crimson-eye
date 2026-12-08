@@ -81,7 +81,17 @@ internal sealed partial class SettingsWindow : Form
             Change(settings with { Style = VisualStyle.Presets[0] });
             RefreshSettings(settings);
         });
-        AddMainColor(form);
+        var background = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, AccessibleName = "Фон" };
+        background.Items.AddRange(["Классический", "Чёрный", "Звёздная пыль", "Цифровая сетка"]);
+        Row(form, "Фон", background);
+        refresh.Add(() => background.SelectedIndex = (int)settings.Style.Background);
+        background.SelectedIndexChanged += (_, _) =>
+        {
+            if (!syncing && background.SelectedIndex >= 0)
+                Style(style => style with { Background = (BackgroundStyle)background.SelectedIndex });
+        };
+        AddColor(form, "Цвет глаза", style => style.EyeRgb, (style, rgb) => style with { EyeRgb = rgb });
+        AddColor(form, "Цвет фона", style => style.BackgroundRgb, (style, rgb) => style with { BackgroundRgb = rgb });
         var shape = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 128, AccessibleName = "Форма глаза" };
         shape.Items.AddRange(["Классический", "Круглый", "Узкий", "Кошачий", "Кошачий зрачок"]);
         Row(form, "Форма глаза", shape);
@@ -98,39 +108,40 @@ internal sealed partial class SettingsWindow : Form
         Percent(form, "Насыщенность", () => settings.Style.Saturation, value => Style(style => style with { Saturation = value }));
     }
 
-    private void AddMainColor(TableLayoutPanel form)
+    private void AddColor(TableLayoutPanel form, string label, Func<VisualStyle, int?> get,
+        Func<VisualStyle, int?, VisualStyle> set)
     {
-        var picker = new Button { Width = 96, AccessibleName = "Выбрать основной цвет" };
-        Row(form, "Основной цвет", picker);
-        var reset = new Button { AutoSize = true, Text = "Сбросить основной цвет" };
+        var picker = new Button { Width = 96, AccessibleName = label };
+        Row(form, label, picker);
+        var reset = new Button { AutoSize = true, Text = $"Сбросить {label.ToLowerInvariant()}" };
         Wide(form, reset);
 
         refresh.Add(() =>
         {
-            var color = MainColor();
+            var color = PresetColor(get(settings.Style));
             picker.BackColor = color;
             picker.ForeColor = 299 * color.R + 587 * color.G + 114 * color.B >= 150000 ? Color.Black : Color.White;
-            picker.Text = settings.Style.AccentRgb is int rgb ? $"#{rgb:X6}" : "Выбрать…";
-            reset.Enabled = settings.Style.AccentRgb.HasValue;
+            picker.Text = get(settings.Style) is int rgb ? $"#{rgb:X6}" : "По пресету";
+            reset.Enabled = get(settings.Style).HasValue;
         });
         picker.Click += (_, _) =>
         {
-            using var dialog = new ColorDialog { Color = MainColor(), FullOpen = true, AnyColor = true, SolidColorOnly = true };
+            using var dialog = new ColorDialog { Color = PresetColor(get(settings.Style)), FullOpen = true, AnyColor = true, SolidColorOnly = true };
             if (dialog.ShowDialog(this) != DialogResult.OK)
                 return;
-            Style(style => style with { AccentRgb = dialog.Color.ToArgb() & 0xFFFFFF });
+            Style(style => set(style, dialog.Color.ToArgb() & 0xFFFFFF));
             RefreshSettings(settings);
         };
         reset.Click += (_, _) =>
         {
-            Style(style => style with { AccentRgb = null });
+            Style(style => set(style, null));
             RefreshSettings(settings);
         };
     }
 
-    private Color MainColor()
+    private Color PresetColor(int? custom)
     {
-        int rgb = settings.Style.AccentRgb ?? (settings.Style.Palette switch
+        int rgb = custom ?? (settings.Style.Palette switch
         {
             Palette.Matrix => 0x29FF33,
             Palette.Monochrome => 0xF0F2F7,
