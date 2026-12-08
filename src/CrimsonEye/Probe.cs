@@ -21,6 +21,10 @@ internal static class Probe
         var controls = Application.OpenForms.OfType<SettingsWindow>().Single();
         FindControls<Button>(controls).Single(button => button.Text == "Глаз").PerformClick();
         var eyeControls = FindControls<NumericUpDown>(controls).ToArray();
+        var pupil = FindControls<TrackBar>(controls).Single(slider => slider.AccessibleName == "Размер зрачка");
+        pupil.Value = 63;
+        var blink = FindControls<CheckBox>(controls).Single(toggle => toggle.Text == "Автоматическое моргание");
+        blink.Checked = false;
         var strength = eyeControls.Single(field => field.AccessibleName == "Сила дрожи при прямом взгляде, %");
         var frequency = eyeControls.Single(field => field.AccessibleName == "Частота дрожи, смен/с");
         bool tremorDefaults = strength.Value == 100 && frequency.Value == 26;
@@ -73,17 +77,16 @@ internal static class Probe
             Application.DoEvents();
             Thread.Sleep(5);
         }
-        using (var image = new Bitmap(controls.Width, controls.Height))
-        {
-            controls.Activate();
-            Application.DoEvents();
-            using var graphics = Graphics.FromImage(image);
-            graphics.CopyFromScreen(controls.Location, Point.Empty, image.Size);
-            image.Save(Path.ChangeExtension(report, ".png"));
-        }
+        CaptureSettings(controls, Path.ChangeExtension(report, ".png"));
         selector.SelectedIndex = VisualStyle.Presets.Length;
         bool blueSelected = picker.Text == "#2895FF" && shape.SelectedIndex == (int)EyeShape.Round &&
             backgroundPicker.Text == "По пресету" && background.SelectedIndex == (int)BackgroundStyle.Classic;
+        controls.Size = controls.MinimumSize;
+        FindControls<Button>(controls).Single(button => button.Text == "Глаз").PerformClick();
+        Application.DoEvents();
+        var scroll = FindControls<Panel>(controls).Single(panel => panel.AutoScroll && panel.Visible);
+        bool fitsNarrow = !scroll.HorizontalScroll.Visible && scroll.VerticalScroll.Visible;
+        CaptureSettings(controls, Path.ChangeExtension(report, ".compact.png"));
         var windowMenu = (ToolStripMenuItem)window.MainMenuStrip.Items[2];
         windowMenu.DropDownItems[2].PerformClick();
         bool occlusion = CheckOcclusion(window);
@@ -93,15 +96,26 @@ internal static class Probe
         controls.Close();
         window.Close();
         var settings = store.Load();
+        bool controlsSaved = settings.Eye.Pupil == 0.63f && !settings.Eye.AutoBlink;
         bool tremorSaved = tremorDefaults && settings.Eye.StareTremorStrength == 65 && settings.Eye.StareTremorFrequency == 18;
         bool savedLooks = violetSelected && separateColors && savedInList && blueSelected && settings.Style.EyeRgb == blue.EyeRgb &&
             settings.SavedPresets.Length == 3 && settings.SavedPresets.Any(preset =>
                 preset.Name == "Ночной" && preset.EyeRgb == violet.EyeRgb && preset.BackgroundRgb == 0x40D8DB &&
                 preset.Background == BackgroundStyle.Grid && preset.Shape == EyeShape.ClassicCatPupil);
         bool passed = fullscreen && occlusion && settings.Window.Placement?.Width == 820 &&
-            savedLooks && tremorSaved && settings.Window.Mode == WindowMode.Windowed;
-        File.WriteAllText(report, $"Settings restored: {passed}\nFullscreen: {fullscreen}\nFull and partial occlusion distinguished: {occlusion}\nWidth: {settings.Window.Placement?.Width}\nNamed looks and colors: {savedLooks}\nTremor settings: {tremorSaved}\n");
+            savedLooks && tremorSaved && controlsSaved && fitsNarrow && settings.Window.Mode == WindowMode.Windowed;
+        File.WriteAllText(report, $"Settings restored: {passed}\nFullscreen: {fullscreen}\nFull and partial occlusion distinguished: {occlusion}\nWidth: {settings.Window.Placement?.Width}\nNamed looks and colors: {savedLooks}\nTremor settings: {tremorSaved}\nSliders and switches saved: {controlsSaved}\nCards fit narrow window: {fitsNarrow}\n");
         return passed ? 0 : 1;
+    }
+
+    private static void CaptureSettings(Form controls, string path)
+    {
+        using var image = new Bitmap(controls.Width, controls.Height);
+        controls.Activate();
+        Application.DoEvents();
+        using var graphics = Graphics.FromImage(image);
+        graphics.CopyFromScreen(controls.Location, Point.Empty, image.Size);
+        image.Save(path);
     }
 
     private static IEnumerable<T> FindControls<T>(Control root) where T : Control =>

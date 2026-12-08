@@ -4,18 +4,18 @@ namespace CrimsonEye;
 
 internal sealed partial class SettingsWindow
 {
-    private static readonly Color Canvas = Color.FromArgb(16, 17, 23);
-    private static readonly Color Surface = Color.FromArgb(24, 26, 35);
-    private static readonly Color Field = Color.FromArgb(34, 37, 49);
-    private static readonly Color Border = Color.FromArgb(56, 60, 77);
-    private static readonly Color TextColor = Color.FromArgb(237, 238, 245);
-    private static readonly Color Muted = Color.FromArgb(166, 173, 194);
-    private static readonly Color Selected = Color.FromArgb(75, 34, 55);
-    private static readonly Color Highlight = Color.FromArgb(255, 110, 150);
+    private static readonly Color Canvas = Color.FromArgb(15, 15, 20);
+    private static readonly Color Surface = Color.FromArgb(24, 24, 31);
+    private static readonly Color Field = Color.FromArgb(36, 36, 46);
+    private static readonly Color Border = Color.FromArgb(64, 64, 77);
+    private static readonly Color TextColor = Color.FromArgb(241, 239, 246);
+    private static readonly Color Muted = Color.FromArgb(172, 171, 190);
+    private static readonly Color Selected = Color.FromArgb(77, 42, 60);
+    private static readonly Color Highlight = Color.FromArgb(250, 143, 174);
 
-    private readonly Panel pages = new() { Dock = DockStyle.Fill, BackColor = Canvas, TabIndex = 1 };
-    private readonly TableLayoutPanel rail = new() { Dock = DockStyle.Top, ColumnCount = 1, AutoSize = true };
-    private readonly List<(Panel Host, NavigationButton Link)> sections = [];
+    private readonly Panel pages = new() { Dock = DockStyle.Fill, BackColor = Canvas, TabIndex = 1, Margin = Padding.Empty };
+    private readonly SurfaceTable rail = new(glass: true) { Dock = DockStyle.Top, AutoSize = true, ColumnCount = 1 };
+    private readonly List<(Panel Host, PageTitle Heading, NavigationButton Link)> sections = [];
     private readonly System.Windows.Forms.Timer transition = new() { Interval = 15 };
     private int activePage = -1;
     private long transitionStart;
@@ -24,90 +24,86 @@ internal sealed partial class SettingsWindow
     {
         BackColor = Canvas;
         ForeColor = TextColor;
-        var layout = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1, Margin = Padding.Empty };
-        layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-        layout.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 172));
-        layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-        var sidebar = new Panel
+        var layout = new TableLayoutPanel
         {
-            Dock = DockStyle.Fill, Margin = Padding.Empty, BackColor = Surface, Padding = new Padding(12, 23, 12, 12),
-            TabIndex = 0
+            Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1, Margin = Padding.Empty, Padding = new Padding(8, 0, 18, 0)
         };
+        layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        layout.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 202));
+        layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+
+        var sidebar = new Panel { Dock = DockStyle.Fill, Margin = Padding.Empty, Padding = new Padding(0, 25, 0, 8), TabIndex = 0 };
+        rail.Padding = new Padding(10, 11, 10, 10);
+        rail.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        var brand = new FlowLayoutPanel
+        {
+            Dock = DockStyle.Top, AutoSize = true, BackColor = Color.Transparent, WrapContents = false,
+            Margin = new Padding(8, 8, 0, 13), TabStop = false
+        };
+        var icon = new PictureBox { Width = 24, Height = 24, SizeMode = PictureBoxSizeMode.Zoom, Margin = new Padding(0, 0, 7, 0) };
+        Shown += (_, _) => icon.Image = Icon?.ToBitmap();
+        icon.Disposed += (_, _) => icon.Image?.Dispose();
+        var name = new Label { Text = "Crimson Eye", AutoSize = true, Margin = new Padding(0, 2, 0, 0) };
+        brand.Controls.AddRange([icon, name]);
+        rail.Controls.Add(brand, 0, rail.RowCount++);
         sidebar.Controls.Add(rail);
-        pages.Margin = Padding.Empty;
         layout.Controls.Add(sidebar, 1, 0);
         layout.Controls.Add(pages, 0, 0);
         Controls.Add(layout);
         transition.Tick += (_, _) =>
         {
-            float time = Math.Min(1, (float)Stopwatch.GetElapsedTime(transitionStart).TotalMilliseconds / 155);
+            float time = Math.Min(1, (float)Stopwatch.GetElapsedTime(transitionStart).TotalMilliseconds / 175);
             float progress = 1 - (1 - time) * (1 - time);
-            var link = sections[activePage].Link;
-            link.BackColor = Color.FromArgb(
-                (int)(Surface.R + (Selected.R - Surface.R) * progress),
-                (int)(Surface.G + (Selected.G - Surface.G) * progress),
-                (int)(Surface.B + (Selected.B - Surface.B) * progress));
+            var page = sections[activePage];
+            page.Heading.Reveal(progress);
+            page.Link.Select(progress);
             if (time >= 1)
                 transition.Stop();
         };
+        VisibleChanged += (_, _) => { if (!Visible) FinishTransition(); };
     }
 
-    private TableLayoutPanel Page(string title)
+    private Panel Page(string title, char glyph)
     {
-        var host = new Panel { Dock = DockStyle.Fill, AutoScroll = true, Padding = new Padding(22, 18, 22, 18), Visible = false };
-        var form = new TableLayoutPanel
+        var host = new Panel
         {
-            AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, ColumnCount = 2, Dock = DockStyle.Top,
-            BackColor = Surface, Padding = new Padding(14, 8, 14, 12)
+            Dock = DockStyle.Fill, AutoScroll = true, Padding = new Padding(18, 18, 18, 10),
+            Visible = false, AccessibleName = title
         };
-        form.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 59));
-        form.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 41));
-        var heading = new Label
-        {
-            Text = title, AutoSize = false, Dock = DockStyle.Top, Height = 43,
-            Font = new Font(Font.FontFamily, 17, FontStyle.Bold),
-            TextAlign = ContentAlignment.TopLeft
-        };
-        heading.Disposed += (_, _) => heading.Font.Dispose();
-        host.Controls.Add(form);
+        var heading = new PageTitle(title);
         host.Controls.Add(heading);
         pages.Controls.Add(host);
 
         int index = sections.Count;
-        var link = new NavigationButton
+        var link = new NavigationButton(glyph)
         {
-            Text = title, Height = 38, Dock = DockStyle.Top, Margin = new Padding(0, 0, 0, 4),
-            ForeColor = Muted, BackColor = Surface
+            Text = title, Height = 41, Dock = DockStyle.Top, Margin = new Padding(0, 0, 0, 4)
         };
         link.Click += (_, _) => ShowPage(index, animate: true);
-        rail.Controls.Add(link);
-        sections.Add((host, link));
-        return form;
+        rail.Controls.Add(link, 0, rail.RowCount++);
+        sections.Add((host, heading, link));
+        return host;
     }
 
     private void ShowPage(int index, bool animate)
     {
         if (activePage == index)
             return;
-        transition.Stop();
+        FinishTransition();
         var section = sections[index];
         pages.SuspendLayout();
         if (activePage >= 0)
         {
-            var previous = sections[activePage];
-            previous.Host.Hide();
-            previous.Link.SetSelected(false);
-            previous.Link.ForeColor = Muted;
-            previous.Link.BackColor = Surface;
+            sections[activePage].Host.Hide();
+            sections[activePage].Link.Select(0);
         }
         activePage = index;
         section.Host.Show();
-        section.Link.SetSelected(true);
-        section.Link.ForeColor = TextColor;
         pages.ResumeLayout();
 
         bool animated = animate && !settings.Eye.ReducedMotion && SystemInformation.IsMenuAnimationEnabled;
-        section.Link.BackColor = animated ? Surface : Selected;
+        section.Heading.Reveal(animated ? 0 : 1);
+        section.Link.Select(animated ? 0 : 1);
         if (animated)
         {
             transitionStart = Stopwatch.GetTimestamp();
@@ -115,17 +111,44 @@ internal sealed partial class SettingsWindow
         }
     }
 
-    private static void Section(TableLayoutPanel form, string title) => Wide(form, new Label
+    private void FinishTransition()
     {
-        Text = title, ForeColor = Highlight, AutoSize = true, Margin = new Padding(4, 10, 4, 4)
-    });
+        if (!transition.Enabled)
+            return;
+        transition.Stop();
+        sections[activePage].Heading.Reveal(1);
+        sections[activePage].Link.Select(1);
+    }
+
+    private static TableLayoutPanel Card(Panel page, string title)
+    {
+        var card = new SurfaceTable(glass: false)
+        {
+            AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, ColumnCount = 2, Dock = DockStyle.Top,
+            Padding = new Padding(15, 10, 15, 20),
+            AccessibleName = title, AccessibleRole = AccessibleRole.Grouping
+        };
+        card.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 58));
+        card.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 42));
+        var label = new Label
+        {
+            Text = title, ForeColor = TextColor, AutoSize = true, Margin = new Padding(4, 1, 4, 7),
+            Font = new Font("Segoe UI Semibold", 11)
+        };
+        label.Disposed += (_, _) => label.Font.Dispose();
+        Wide(card, label);
+        page.Controls.Add(card);
+        card.BringToFront();
+        return card;
+    }
 
     private static void Row(TableLayoutPanel form, string label, Control control)
     {
         int row = form.RowCount++;
+        form.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         var caption = new Label
         {
-            Text = label, AutoSize = true, Anchor = AnchorStyles.Left, Margin = new Padding(4, 3, 8, 3)
+            Text = label, ForeColor = Muted, AutoSize = true, Anchor = AnchorStyles.Left, Margin = new Padding(4, 3, 8, 3)
         };
         // Keep longer labels readable when the settings window is narrowed.
         form.Layout += (_, _) =>
@@ -134,11 +157,13 @@ internal sealed partial class SettingsWindow
                 caption.MaximumSize = new Size(width - 12, 0);
         };
         form.Controls.Add(caption, 0, row);
-        if (control is ComboBox)
+        if (control is ComboBox combo)
         {
-            control.BackColor = Field;
-            control.ForeColor = TextColor;
-            control.Dock = DockStyle.Fill;
+            combo.AccessibleName ??= label;
+            combo.BackColor = Field;
+            combo.ForeColor = TextColor;
+            combo.FlatStyle = FlatStyle.Flat;
+            combo.Dock = DockStyle.Fill;
         }
         if (control is Button)
             control.Dock = DockStyle.Fill;
@@ -150,13 +175,18 @@ internal sealed partial class SettingsWindow
 
     private static void Wide(TableLayoutPanel form, Control control)
     {
+        form.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         form.Controls.Add(control, 0, form.RowCount++);
         form.SetColumnSpan(control, 2);
     }
 
     private static FlowLayoutPanel ActionRow(TableLayoutPanel form)
     {
-        var row = new FlowLayoutPanel { AutoSize = true, Dock = DockStyle.Fill };
+        var row = new FlowLayoutPanel
+        {
+            AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Dock = DockStyle.Fill, BackColor = Color.Transparent,
+            WrapContents = false
+        };
         Wide(form, row);
         return row;
     }
@@ -168,96 +198,22 @@ internal sealed partial class SettingsWindow
         return button;
     }
 
-    private static Button FlatButton(string text, bool field = false)
+    private static Button FlatButton(string text, bool field = false) => new RoundedButton
     {
-        var button = new Button
-        {
-            Text = text, AutoSize = true, FlatStyle = FlatStyle.Flat, MinimumSize = new Size(0, 28),
-            ForeColor = field ? TextColor : Muted, UseVisualStyleBackColor = false
-        };
-        button.FlatAppearance.BorderColor = Border;
-        PaintButton(button, field ? Field : Surface);
-        return button;
-    }
-
-    private static void PaintButton(Button button, Color background)
-    {
-        button.BackColor = background;
-        button.FlatAppearance.MouseOverBackColor = background == Surface ? Field : background;
-        button.FlatAppearance.MouseDownBackColor = Selected;
-    }
-
-    private sealed class NavigationButton : Button
-    {
-        private bool hovered;
-        private bool selected;
-
-        public NavigationButton()
-        {
-            FlatStyle = FlatStyle.Flat;
-            SetStyle(ControlStyles.UserPaint | ControlStyles.OptimizedDoubleBuffer, true);
-        }
-
-        public void SetSelected(bool value)
-        {
-            selected = value;
-            Invalidate();
-        }
-
-        protected override void OnPaint(PaintEventArgs e)
-        {
-            e.Graphics.Clear(hovered && !selected ? Field : BackColor);
-            int unit = LogicalToDeviceUnits(1);
-            if (selected)
-            {
-                using var brush = new SolidBrush(Highlight);
-                e.Graphics.FillRectangle(brush, 0, 0, 3 * unit, Height);
-            }
-            var bounds = new Rectangle(12 * unit, 0, Width - 14 * unit, Height);
-            TextRenderer.DrawText(e.Graphics, Text, Font, bounds, ForeColor,
-                TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
-            if (Focused && ShowFocusCues)
-                ControlPaint.DrawFocusRectangle(e.Graphics, Rectangle.Inflate(ClientRectangle, -3 * unit, -3 * unit));
-        }
-
-        protected override void OnMouseEnter(EventArgs e) { base.OnMouseEnter(e); hovered = true; Invalidate(); }
-        protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); hovered = false; Invalidate(); }
-    }
-
-    private sealed class ColorButton : Button
-    {
-        private Color swatch;
-
-        public void SetSwatch(Color value)
-        {
-            swatch = value;
-            Invalidate();
-        }
-
-        public ColorButton()
-        {
-            FlatStyle = FlatStyle.Flat;
-            FlatAppearance.BorderColor = Border;
-            ForeColor = TextColor;
-            MinimumSize = new Size(0, 28);
-            TextAlign = ContentAlignment.MiddleLeft;
-            Padding = new Padding(29, 0, 0, 0);
-            PaintButton(this, Field);
-        }
-
-        protected override void OnPaint(PaintEventArgs e)
-        {
-            base.OnPaint(e);
-            int size = LogicalToDeviceUnits(14);
-            using var brush = new SolidBrush(swatch);
-            e.Graphics.FillRectangle(brush, LogicalToDeviceUnits(9), (Height - size) / 2, size, size);
-        }
-    }
+        Text = text, AutoSize = true, MinimumSize = new Size(0, 29), Padding = new Padding(7, 0, 7, 0),
+        ForeColor = field ? TextColor : Muted
+    };
 
     protected override void Dispose(bool disposing)
     {
         if (disposing)
+        {
+            transition.Stop();
+            base.Dispose(true);
             transition.Dispose();
-        base.Dispose(disposing);
+            uiFont.Dispose();
+            return;
+        }
+        base.Dispose(false);
     }
 }

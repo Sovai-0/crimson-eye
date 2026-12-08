@@ -9,7 +9,7 @@
     <RuntimeIdentifiers>win-x64</RuntimeIdentifiers>
     <DebugType>embedded</DebugType>
     <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
-    <Version>1.5.0</Version>
+    <Version>1.6.0</Version>
     <Product>Crimson Eye</Product>
     <ApplicationIcon>Assets/CrimsonEye.ico</ApplicationIcon>
   </PropertyGroup>

@@ -38,7 +38,7 @@ internal sealed partial class SettingsWindow
                 swatch.Size = new Size(31, 28);
                 swatch.AccessibleName = $"#{rgb:X6}";
                 swatch.Click += (_, _) => hex.Text = $"#{rgb:X6}";
-                PaintButton(swatch, Color.FromArgb(unchecked((int)0xFF000000) | rgb));
+                swatch.BackColor = Color.FromArgb(unchecked((int)0xFF000000) | rgb);
                 swatches.Controls.Add(swatch);
             }
 

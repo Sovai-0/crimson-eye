@@ -4,6 +4,7 @@ internal sealed partial class SettingsWindow : Form
 {
     private readonly Action<AppSettings> apply;
     private readonly List<Action> refresh = [];
+    private readonly Font uiFont = new("Segoe UI", 10);
     private AppSettings settings;
     private bool syncing;
 
@@ -14,10 +15,10 @@ internal sealed partial class SettingsWindow : Form
         Text = "Настройки Crimson Eye";
         WindowTheme.Apply(this);
         StartPosition = FormStartPosition.CenterScreen;
-        ClientSize = new Size(744, 630);
-        MinimumSize = new Size(610, 460);
+        ClientSize = new Size(880, 704);
+        MinimumSize = new Size(660, 470);
         ShowInTaskbar = false;
-        Font = SystemFonts.MessageBoxFont;
+        Font = uiFont;
         AutoScaleMode = AutoScaleMode.Dpi;
         InitializeLayout();
         AddAppearance();
@@ -50,13 +51,15 @@ internal sealed partial class SettingsWindow : Form
         if (syncing)
             return;
         settings = updated.Validated();
+        if (settings.Eye.ReducedMotion)
+            FinishTransition();
         apply(settings);
     }
 
     private void AddAppearance()
     {
-        var form = Page("Внешний вид");
-        Section(form, "Пресеты");
+        var page = Page("Внешний вид", '\uE790');
+        var form = Card(page, "Пресеты");
         var selector = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, DropDownWidth = 275,
             AccessibleName = "Пресет" };
         Row(form, "Пресет", selector);
@@ -84,7 +87,7 @@ internal sealed partial class SettingsWindow : Form
             Change(settings with { Style = VisualStyle.Presets[0] });
             RefreshSettings(settings);
         }));
-        Section(form, "Глаз и фон");
+        form = Card(page, "Глаз и фон");
         var background = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, AccessibleName = "Фон" };
         background.Items.AddRange(["Классический", "Чёрный", "Звёздная пыль", "Цифровая сетка"]);
         Row(form, "Фон", background);
@@ -105,7 +108,7 @@ internal sealed partial class SettingsWindow : Form
             if (!syncing && shape.SelectedIndex >= 0)
                 Style(style => style with { Shape = (EyeShape)shape.SelectedIndex });
         };
-        Section(form, "Отрисовка");
+        form = Card(page, "Отрисовка");
         Checkbox(form, "Рисовать символами", () => settings.Style.Ascii, value => Style(style => style with { Ascii = value }));
         Percent(form, "Плотность символов", () => settings.Style.Density, value => Style(style => style with { Density = value }));
         Percent(form, "Яркость", () => settings.Style.Brightness, value => Style(style => style with { Brightness = value }));
@@ -210,20 +213,20 @@ internal sealed partial class SettingsWindow : Form
 
     private void AddEye()
     {
-        var form = Page("Глаз");
-        Section(form, "Движение");
+        var page = Page("Глаз", '\uE7B3');
+        var form = Card(page, "Движение");
         Percent(form, "Размер зрачка", () => settings.Eye.Pupil, value => Eye(eye => eye with { Pupil = value }));
         Percent(form, "Скорость взгляда", () => settings.Eye.GazeSpeed, value => Eye(eye => eye with { GazeSpeed = value }));
         Checkbox(form, "Автоматическое моргание", () => settings.Eye.AutoBlink, value => Eye(eye => eye with { AutoBlink = value }));
         Checkbox(form, "Микродвижения", () => settings.Eye.MicroMovements, value => Eye(eye => eye with { MicroMovements = value }));
-        Section(form, "Прямой взгляд");
-        Checkbox(form, "Включать после долгого движения мыши", () => settings.Eye.DirectStare,
+        form = Card(page, "Прямой взгляд");
+        Checkbox(form, "После долгого движения мыши", () => settings.Eye.DirectStare,
             value => Eye(eye => eye with { DirectStare = value }));
         Number(form, "Сила дрожи при прямом взгляде, %", 0, EyeOptions.MaxStareTremorStrength,
             () => settings.Eye.StareTremorStrength, value => Eye(eye => eye with { StareTremorStrength = value }));
         Number(form, "Частота дрожи, смен/с", 1, EyeOptions.MaxStareTremorFrequency,
             () => settings.Eye.StareTremorFrequency, value => Eye(eye => eye with { StareTremorFrequency = value }));
-        Section(form, "Комфорт");
+        form = Card(page, "Комфорт");
         Checkbox(form, "Меньше движения и мерцания", () => settings.Eye.ReducedMotion, value => Eye(eye => eye with { ReducedMotion = value }));
         Number(form, "Закрывать при простое, с (0 — выкл.)", 0, 3600, () => settings.Eye.IdleSeconds,
             value => Eye(eye => eye with { IdleSeconds = value }));
@@ -231,11 +234,13 @@ internal sealed partial class SettingsWindow : Form
 
     private void AddEffects()
     {
-        var form = Page("Эффекты");
+        var page = Page("Эффекты", '\uE945');
+        var form = Card(page, "Экран");
         Percent(form, "CRT", () => CurrentEffects.Crt, value => Effect(fx => fx with { Crt = value }));
         Percent(form, "Свечение", () => CurrentEffects.Bloom, value => Effect(fx => fx with { Bloom = value }));
         Percent(form, "Глитч", () => CurrentEffects.Glitch, value => Effect(fx => fx with { Glitch = value }));
         Percent(form, "Расслоение цветов", () => CurrentEffects.Aberration, value => Effect(fx => fx with { Aberration = value }));
+        form = Card(page, "Текстура и свет");
         Percent(form, "Цифровой шум", () => CurrentEffects.Noise, value => Effect(fx => fx with { Noise = value }));
         Percent(form, "Виньетка", () => CurrentEffects.Vignette, value => Effect(fx => fx with { Vignette = value }));
         Percent(form, "Мерцание", () => CurrentEffects.Flicker, value => Effect(fx => fx with { Flicker = value }));
@@ -244,9 +249,11 @@ internal sealed partial class SettingsWindow : Form
 
     private void AddTears()
     {
-        var form = Page("Слёзы");
+        var page = Page("Слёзы", '\uE8A7');
+        var form = Card(page, "Поведение");
         Checkbox(form, "Автоматические слёзы", () => CurrentTears.Enabled, value => Tear(tears => tears with { Enabled = value }));
         Checkbox(form, "Красные слёзы", () => CurrentTears.Red, value => Tear(tears => tears with { Red = value }));
+        form = Card(page, "Движение слёз");
         Percent(form, "Интенсивность", () => CurrentTears.Intensity, value => Tear(tears => tears with { Intensity = value }));
         Number(form, "Средний интервал, с", 5, 600, () => CurrentTears.Interval, value => Tear(tears => tears with { Interval = value }));
         Percent(form, "Скорость", () => CurrentTears.Speed, value => Tear(tears => tears with { Speed = value }));
@@ -255,7 +262,8 @@ internal sealed partial class SettingsWindow : Form
 
     private void AddWindow()
     {
-        var form = Page("Окно");
+        var page = Page("Окно", '\uE737');
+        var form = Card(page, "Предпросмотр");
         var mode = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList };
         mode.Items.AddRange(["Обычное окно", "Без рамок", "Во весь экран"]);
         Row(form, "Режим окна", mode);
@@ -277,7 +285,7 @@ internal sealed partial class SettingsWindow : Form
 
     private void Checkbox(TableLayoutPanel form, string text, Func<bool> get, Action<bool> set)
     {
-        var field = new CheckBox { AutoSize = true, Text = text, Margin = new Padding(4, 6, 4, 6) };
+        var field = new Toggle { Text = text, Dock = DockStyle.Top, Margin = new Padding(0, 2, 0, 2), Height = 31 };
         Wide(form, field);
         refresh.Add(() => field.Checked = get());
         field.CheckedChanged += (_, _) => { if (!syncing) set(field.Checked); };
@@ -292,8 +300,32 @@ internal sealed partial class SettingsWindow : Form
         field.ValueChanged += (_, _) => { if (!syncing) set((int)field.Value); };
     }
 
-    private void Percent(TableLayoutPanel form, string text, Func<float> get, Action<float> set) =>
-        Number(form, text, 0, 100, () => (int)MathF.Round(get() * 100), value => set(value / 100f));
+    private void Percent(TableLayoutPanel form, string text, Func<float> get, Action<float> set)
+    {
+        var slider = new PercentSlider { AccessibleName = text, Dock = DockStyle.Fill, Margin = Padding.Empty };
+        var value = new Label
+        {
+            Dock = DockStyle.Fill, Margin = Padding.Empty, TextAlign = ContentAlignment.MiddleRight, ForeColor = TextColor
+        };
+        var input = new TableLayoutPanel { Dock = DockStyle.Fill, Height = 24, ColumnCount = 2, RowCount = 1, TabStop = false };
+        input.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        input.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 47));
+        input.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        input.Controls.Add(slider, 0, 0);
+        input.Controls.Add(value, 1, 0);
+        Row(form, text, input);
+        slider.ValueChanged += (_, _) =>
+        {
+            value.Text = $"{slider.Value}%";
+            if (!syncing)
+                set(slider.Value / 100f);
+        };
+        refresh.Add(() =>
+        {
+            slider.Value = (int)MathF.Round(get() * 100);
+            value.Text = $"{slider.Value}%";
+        });
+    }
 
     private Effects CurrentEffects => settings.Style.Effects ?? new Effects();
     private TearOptions CurrentTears => settings.Style.Tears ?? new TearOptions();

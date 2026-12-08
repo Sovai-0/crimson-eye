@@ -4,7 +4,8 @@ internal sealed partial class SettingsWindow
 {
     partial void AddWallpaper()
     {
-        var form = Page("Обои");
+        var page = Page("Обои", '\uEB9F');
+        var form = Card(page, "Рабочий стол");
         var monitor = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 126 };
         Row(form, "Монитор", monitor);
         monitor.DropDown += (_, _) => RefreshSettings(settings);
