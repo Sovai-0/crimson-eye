@@ -13,7 +13,7 @@ internal sealed partial class SettingsWindow
     private static readonly Color Selected = Color.FromArgb(77, 42, 60);
     private static readonly Color Highlight = Color.FromArgb(250, 143, 174);
 
-    private readonly Panel pages = new() { Dock = DockStyle.Fill, BackColor = Canvas, TabIndex = 1, Margin = Padding.Empty };
+    private readonly PagesPanel pages = new() { Dock = DockStyle.Fill, BackColor = Canvas, TabIndex = 1, Margin = Padding.Empty };
     private readonly SurfaceTable rail = new(glass: true) { Dock = DockStyle.Top, AutoSize = true, ColumnCount = 1 };
     private readonly List<(Panel Host, PageTitle Heading, NavigationButton Link)> sections = [];
     private readonly System.Windows.Forms.Timer transition = new() { Interval = 15 };
@@ -41,7 +41,7 @@ internal sealed partial class SettingsWindow
             Margin = new Padding(8, 8, 0, 13), TabStop = false
         };
         var icon = new PictureBox { Width = 24, Height = 24, SizeMode = PictureBoxSizeMode.Zoom, Margin = new Padding(0, 0, 7, 0) };
-        Shown += (_, _) => icon.Image = Icon?.ToBitmap();
+        Load += (_, _) => icon.Image = Icon?.ToBitmap();
         icon.Disposed += (_, _) => icon.Image?.Dispose();
         var name = new Label { Text = "Crimson Eye", AutoSize = true, Margin = new Padding(0, 2, 0, 0) };
         brand.Controls.AddRange([icon, name]);
@@ -99,7 +99,8 @@ internal sealed partial class SettingsWindow
         }
         activePage = index;
         section.Host.Show();
-        pages.ResumeLayout();
+        pages.ResumeLayout(performLayout: true);
+        section.Host.PerformLayout();
 
         bool animated = animate && !settings.Eye.ReducedMotion && SystemInformation.IsMenuAnimationEnabled;
         section.Heading.Reveal(animated ? 0 : 1);
@@ -148,13 +149,8 @@ internal sealed partial class SettingsWindow
         form.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         var caption = new Label
         {
-            Text = label, ForeColor = Muted, AutoSize = true, Anchor = AnchorStyles.Left, Margin = new Padding(4, 3, 8, 3)
-        };
-        // Keep longer labels readable when the settings window is narrowed.
-        form.Layout += (_, _) =>
-        {
-            if (form.GetColumnWidths() is [var width, ..] && width > 12 && caption.MaximumSize.Width != width - 12)
-                caption.MaximumSize = new Size(width - 12, 0);
+            Text = label, ForeColor = Muted, AutoSize = true, Dock = DockStyle.Fill,
+            TextAlign = ContentAlignment.MiddleLeft, Margin = new Padding(4, 3, 8, 3)
         };
         form.Controls.Add(caption, 0, row);
         if (control is ComboBox combo)
@@ -203,6 +199,20 @@ internal sealed partial class SettingsWindow
         Text = text, AutoSize = true, MinimumSize = new Size(0, 29), Padding = new Padding(7, 0, 7, 0),
         ForeColor = field ? TextColor : Muted
     };
+
+    private sealed class PagesPanel : Panel
+    {
+        protected override CreateParams CreateParams
+        {
+            get
+            {
+                const int composited = 0x02000000; // Present the cards and their native controls together.
+                var parameters = base.CreateParams;
+                parameters.ExStyle |= composited;
+                return parameters;
+            }
+        }
+    }
 
     protected override void Dispose(bool disposing)
     {

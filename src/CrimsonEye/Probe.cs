@@ -19,6 +19,15 @@ internal static class Probe
         window.Size = new Size(820, 520);
         window.MainMenuStrip!.Items[1].PerformClick();
         var controls = Application.OpenForms.OfType<SettingsWindow>().Single();
+        bool firstVisitLayout = CheckSettingsLayout(controls, "Внешний вид");
+        CaptureSettings(controls, Path.ChangeExtension(report, ".first.png"));
+        foreach (string title in new[] { "Глаз", "Эффекты", "Слёзы", "Окно", "Обои" })
+        {
+            FindControls<Button>(controls).Single(button => button.Text == title).PerformClick();
+            firstVisitLayout &= CheckSettingsLayout(controls, title);
+            if (title == "Эффекты")
+                CaptureSettings(controls, Path.ChangeExtension(report, ".first-effects.png"));
+        }
         FindControls<Button>(controls).Single(button => button.Text == "Глаз").PerformClick();
         var eyeControls = FindControls<NumericUpDown>(controls).ToArray();
         var pupil = FindControls<TrackBar>(controls).Single(slider => slider.AccessibleName == "Размер зрачка");
@@ -85,7 +94,7 @@ internal static class Probe
         FindControls<Button>(controls).Single(button => button.Text == "Глаз").PerformClick();
         Application.DoEvents();
         var scroll = FindControls<Panel>(controls).Single(panel => panel.AutoScroll && panel.Visible);
-        bool fitsNarrow = !scroll.HorizontalScroll.Visible && scroll.VerticalScroll.Visible;
+        bool fitsNarrow = CheckSettingsLayout(controls, "Глаз") && scroll.VerticalScroll.Visible;
         CaptureSettings(controls, Path.ChangeExtension(report, ".compact.png"));
         var windowMenu = (ToolStripMenuItem)window.MainMenuStrip.Items[2];
         windowMenu.DropDownItems[2].PerformClick();
@@ -103,18 +112,30 @@ internal static class Probe
                 preset.Name == "Ночной" && preset.EyeRgb == violet.EyeRgb && preset.BackgroundRgb == 0x40D8DB &&
                 preset.Background == BackgroundStyle.Grid && preset.Shape == EyeShape.ClassicCatPupil);
         bool passed = fullscreen && occlusion && settings.Window.Placement?.Width == 820 &&
-            savedLooks && tremorSaved && controlsSaved && fitsNarrow && settings.Window.Mode == WindowMode.Windowed;
-        File.WriteAllText(report, $"Settings restored: {passed}\nFullscreen: {fullscreen}\nFull and partial occlusion distinguished: {occlusion}\nWidth: {settings.Window.Placement?.Width}\nNamed looks and colors: {savedLooks}\nTremor settings: {tremorSaved}\nSliders and switches saved: {controlsSaved}\nCards fit narrow window: {fitsNarrow}\n");
+            savedLooks && tremorSaved && controlsSaved && firstVisitLayout && fitsNarrow && settings.Window.Mode == WindowMode.Windowed;
+        File.WriteAllText(report, $"Settings restored: {passed}\nFullscreen: {fullscreen}\nFull and partial occlusion distinguished: {occlusion}\nWidth: {settings.Window.Placement?.Width}\nNamed looks and colors: {savedLooks}\nTremor settings: {tremorSaved}\nSliders and switches saved: {controlsSaved}\nCards fit on first visit: {firstVisitLayout}\nCards fit narrow window: {fitsNarrow}\n");
         return passed ? 0 : 1;
+    }
+
+    private static bool CheckSettingsLayout(SettingsWindow window, string title)
+    {
+        var page = FindControls<Panel>(window).Single(panel => panel.AutoScroll && panel.Visible);
+        return page.AccessibleName == title && !page.HorizontalScroll.Visible &&
+            page.Controls.OfType<TableLayoutPanel>().All(card =>
+            {
+                int column = card.GetColumnWidths()[0];
+                return card.Width == page.ClientSize.Width - page.Padding.Horizontal &&
+                    card.Controls.OfType<Label>()
+                        .Where(label => card.GetColumnSpan(label) == 1)
+                        .All(label => label.Width >= Math.Min(TextRenderer.MeasureText(label.Text, label.Font).Width,
+                            column - label.Margin.Horizontal) - 2);
+            });
     }
 
     private static void CaptureSettings(Form controls, string path)
     {
         using var image = new Bitmap(controls.Width, controls.Height);
-        controls.Activate();
-        Application.DoEvents();
-        using var graphics = Graphics.FromImage(image);
-        graphics.CopyFromScreen(controls.Location, Point.Empty, image.Size);
+        controls.DrawToBitmap(image, new Rectangle(Point.Empty, image.Size));
         image.Save(path);
     }
 

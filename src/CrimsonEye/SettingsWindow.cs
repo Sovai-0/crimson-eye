@@ -28,7 +28,7 @@ internal sealed partial class SettingsWindow : Form
         AddWindow();
         AddWallpaper();
         RefreshSettings(settings);
-        ShowPage(0, animate: false);
+        Load += (_, _) => ShowPage(0, animate: false);
     }
 
     public void RefreshSettings(AppSettings updated)
