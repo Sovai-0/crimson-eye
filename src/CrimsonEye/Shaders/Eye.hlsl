@@ -11,12 +11,16 @@ cbuffer Frame : register(b0)
     float4 eyeTint;
     float4 backgroundTint;
     float4 drops[6];
+    float4 clockBounds;
+    float4 clockMotion;
 };
 
 Texture2D<float4> scene : register(t0);
 Texture2D<float> atlas : register(t1);
 Texture2D<float4> glyphImage : register(t2);
 Texture2D<float4> glyphCells : register(t3);
+Texture2D<float4> clockImage : register(t4);
+Texture2D<float4> previousClock : register(t5);
 
 float4 Fullscreen(uint id : SV_VertexID) : SV_Position
 {
@@ -391,5 +395,25 @@ float4 DrawEffects(float4 pixel : SV_Position) : SV_Target
     float scan = 1 - fx.x * (0.16 + 0.20 * (floor(p.y) % 3 == 0));
     float fade = 1 - fxMore.y * 0.51 * dot(centered * float2(0.8, 0.7), centered * float2(0.8, 0.7));
     float flicker = 1 - fxMore.z * 0.09 * (0.5 + 0.5 * sin(view.z * 13 + p.y / view.y * 12));
-    return float4(saturate(color * scan * fade * flicker), 1);
+    color = saturate(color * scan * fade * flicker);
+    float2 local = pixel.xy - clockBounds.xy;
+    [branch]
+    if (all(local >= 0) && all(local < clockBounds.zw))
+    {
+        int2 at = int2(local);
+        float4 ink = clockImage.Load(int3(at, 0));
+        float limit = clockBounds.w * clockMotion.w;
+        if (clockMotion.x > 0 && local.x >= clockMotion.z && local.y < limit)
+        {
+            float t = clockMotion.y;
+            int shift = clockMotion.x == 2 ? int(round(limit * 0.26)) : 0;
+            int2 oldPos = at - int2(0, round(t * shift));
+            int2 newPos = at + int2(0, round((1 - t) * shift));
+            float4 before = previousClock.Load(int3(oldPos, 0));
+            float4 after = newPos.y < limit ? clockImage.Load(int3(newPos, 0)) : 0;
+            ink = lerp(before, after, t);
+        }
+        color = ink.rgb + color * (1 - ink.a);
+    }
+    return float4(color, 1);
 }

@@ -32,6 +32,8 @@ internal struct Frame
     public Vector4 EyeTint; // RGB in XYZ, W enables the override.
     public Vector4 BackgroundTint; // RGB in XYZ, W packs the background style and override flag.
     public TearSlots Drops;
+    public Vector4 ClockBounds;
+    public Vector4 ClockMotion;
 
     public static Frame Initial(float time) => new()
     {
@@ -55,6 +57,7 @@ internal sealed class Renderer : IDisposable
     private readonly ID3D11Buffer constants = null!;
     private readonly ID3D11Texture2D atlas = null!;
     private readonly ID3D11ShaderResourceView atlasView = null!;
+    private ClockOverlay? overlay;
     private ID3D11RenderTargetView? backTarget;
     private ID3D11Texture2D? scene;
     private ID3D11ShaderResourceView? sceneView;
@@ -110,7 +113,8 @@ internal sealed class Renderer : IDisposable
         }
     }
 
-    public bool Draw(Size area, Frame frame, string? capture = null)
+    public bool Draw(Size area, Frame frame, string? capture = null, ClockOptions? clock = null,
+        bool reducedMotion = false, Rectangle? clockArea = null)
     {
         if (area.Width < 1 || area.Height < 1)
             return false;
@@ -127,6 +131,19 @@ internal sealed class Renderer : IDisposable
 
         frame.View.X = size.Width;
         frame.View.Y = size.Height;
+        if (clock is { Enabled: true })
+        {
+            overlay ??= new ClockOverlay(device);
+            var region = new Rectangle(Point.Empty, size);
+            if (clockArea is { Width: > 0, Height: > 0 } safe && region.Contains(safe))
+                region = safe;
+            overlay.Prepare(ref frame, region, clock, reducedMotion, DateTime.Now);
+        }
+        else if (overlay != null)
+        {
+            overlay.Dispose();
+            overlay = null;
+        }
         context.UpdateSubresource(frame, constants);
         context.VSSetShader(vertex);
         context.PSSetConstantBuffer(0, constants);
@@ -159,7 +176,17 @@ internal sealed class Renderer : IDisposable
         context.OMSetRenderTargets(backTarget!);
         context.PSSetShader(post);
         context.PSSetShaderResource(2, glyphView!);
+        if (overlay != null)
+        {
+            context.PSSetShaderResource(4, overlay.Current);
+            context.PSSetShaderResource(5, overlay.Previous!);
+        }
         context.Draw(3, 0);
+        if (overlay != null)
+        {
+            context.PSSetShaderResource(4, null!);
+            context.PSSetShaderResource(5, null!);
+        }
         context.PSSetShaderResource(2, null!);
         if (capture is not null)
             Capture(capture);
@@ -286,6 +313,7 @@ internal sealed class Renderer : IDisposable
         cellTarget?.Dispose();
         cells?.Dispose();
         atlasView?.Dispose();
+        overlay?.Dispose();
         atlas?.Dispose();
         constants?.Dispose();
         post?.Dispose();

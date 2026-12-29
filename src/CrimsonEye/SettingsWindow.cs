@@ -22,6 +22,7 @@ internal sealed partial class SettingsWindow : Form
         AutoScaleMode = AutoScaleMode.Dpi;
         InitializeLayout();
         AddAppearance();
+        AddClock();
         AddEye();
         AddEffects();
         AddTears();
@@ -291,13 +292,14 @@ internal sealed partial class SettingsWindow : Form
         field.CheckedChanged += (_, _) => { if (!syncing) set(field.Checked); };
     }
 
-    private void Number(TableLayoutPanel form, string text, int min, int max, Func<int> get, Action<int> set)
+    private NumericUpDown Number(TableLayoutPanel form, string text, int min, int max, Func<int> get, Action<int> set)
     {
         var field = new NumericUpDown { Minimum = min, Maximum = max, Width = 80, AccessibleName = text,
             BackColor = Field, ForeColor = TextColor };
         Row(form, text, field);
         refresh.Add(() => field.Value = Math.Clamp(get(), min, max));
         field.ValueChanged += (_, _) => { if (!syncing) set((int)field.Value); };
+        return field;
     }
 
     private void Percent(TableLayoutPanel form, string text, Func<float> get, Action<float> set)

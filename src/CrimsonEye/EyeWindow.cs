@@ -107,7 +107,7 @@ internal sealed class EyeWindow : Form
             settings.Eye, settings.Style, Screen.FromHandle(Handle).Bounds);
         try
         {
-            renderer.Draw(panel.ClientSize, frame);
+            renderer.Draw(panel.ClientSize, frame, clock: settings.Clock, reducedMotion: settings.Eye.ReducedMotion);
         }
         catch (SharpGen.Runtime.SharpGenException error) when (error.ResultCode.Code is
             unchecked((int)0x887A0005) or unchecked((int)0x887A0006) or unchecked((int)0x887A0007))

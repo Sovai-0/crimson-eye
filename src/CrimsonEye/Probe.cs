@@ -21,10 +21,27 @@ internal static class Probe
         var controls = Application.OpenForms.OfType<SettingsWindow>().Single();
         bool firstVisitLayout = CheckSettingsLayout(controls, "Внешний вид");
         CaptureSettings(controls, Path.ChangeExtension(report, ".first.png"));
-        foreach (string title in new[] { "Глаз", "Эффекты", "Слёзы", "Окно", "Обои" })
+        foreach (string title in new[] { "Часы", "Глаз", "Эффекты", "Слёзы", "Окно", "Обои" })
         {
             FindControls<Button>(controls).Single(button => button.Text == title).PerformClick();
             firstVisitLayout &= CheckSettingsLayout(controls, title);
+            if (title == "Часы")
+            {
+                FindControls<CheckBox>(controls).Single(field => field.Text == "Показывать часы").Checked = true;
+                var marker = FindControls<Panel>(controls).Single(panel => panel.AccessibleName == "Положение часов");
+                var x = FindControls<NumericUpDown>(controls).Single(field => field.AccessibleName == "Слева, %");
+                var y = FindControls<NumericUpDown>(controls).Single(field => field.AccessibleName == "Сверху, %");
+                int center = (marker.Height / 2 << 16) | marker.Width / 2;
+                int corner = (marker.Height << 16) | marker.Width;
+                SendMessage(marker.Handle, 0x201, 1, center); // left button down
+                SendMessage(marker.Handle, 0x200, 1, corner); // drag to bottom right
+                SendMessage(marker.Handle, 0x202, 0, corner);
+                if (x.Value != 100 || y.Value != 100)
+                    throw new InvalidOperationException($"Clock drag ended at {x.Value}, {y.Value} instead of 100, 100.");
+                x.Value = 83;
+                y.Value = 6;
+                CaptureSettings(controls, Path.ChangeExtension(report, ".clock.png"));
+            }
             if (title == "Эффекты")
                 CaptureSettings(controls, Path.ChangeExtension(report, ".first-effects.png"));
         }
@@ -93,7 +110,7 @@ internal static class Probe
         controls.Size = controls.MinimumSize;
         FindControls<Button>(controls).Single(button => button.Text == "Глаз").PerformClick();
         Application.DoEvents();
-        var scroll = FindControls<Panel>(controls).Single(panel => panel.AutoScroll && panel.Visible);
+        var scroll = FindControls<Panel>(controls).Single(panel => panel.AccessibleName == "Глаз" && panel.Visible);
         bool fitsNarrow = CheckSettingsLayout(controls, "Глаз") && scroll.VerticalScroll.Visible;
         CaptureSettings(controls, Path.ChangeExtension(report, ".compact.png"));
         var windowMenu = (ToolStripMenuItem)window.MainMenuStrip.Items[2];
@@ -105,7 +122,7 @@ internal static class Probe
         controls.Close();
         window.Close();
         var settings = store.Load();
-        bool controlsSaved = settings.Eye.Pupil == 0.63f && !settings.Eye.AutoBlink;
+        bool controlsSaved = settings.Eye.Pupil == 0.63f && !settings.Eye.AutoBlink && settings.Clock is { Enabled: true, X: 83 };
         bool tremorSaved = tremorDefaults && settings.Eye.StareTremorStrength == 65 && settings.Eye.StareTremorFrequency == 18;
         bool savedLooks = violetSelected && separateColors && savedInList && blueSelected && settings.Style.EyeRgb == blue.EyeRgb &&
             settings.SavedPresets.Length == 3 && settings.SavedPresets.Any(preset =>
@@ -117,9 +134,12 @@ internal static class Probe
         return passed ? 0 : 1;
     }
 
+    [DllImport("user32.dll", EntryPoint = "SendMessageW")]
+    private static extern nint SendMessage(nint window, uint message, nint wParam, nint lParam);
+
     private static bool CheckSettingsLayout(SettingsWindow window, string title)
     {
-        var page = FindControls<Panel>(window).Single(panel => panel.AutoScroll && panel.Visible);
+        var page = FindControls<Panel>(window).Single(panel => panel.AutoScroll && panel.Visible && panel.AccessibleName == title);
         return page.AccessibleName == title && !page.HorizontalScroll.Visible &&
             page.Controls.OfType<TableLayoutPanel>().All(card =>
             {
@@ -176,7 +196,7 @@ internal static class Probe
     {
         var folder = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(report))!, "probe-wallpaper");
         var store = new SettingsStore(folder);
-        store.Save(new AppSettings { Style = VisualStyle.Presets[0] with
+        store.Save(new AppSettings { Clock = new ClockOptions(Enabled: true), Style = VisualStyle.Presets[0] with
             { EyeRgb = 0x2895FF, BackgroundRgb = 0xE2772B, Background = BackgroundStyle.Stars } });
         using var window = new EyeWindow(store);
         window.Show();
@@ -282,6 +302,9 @@ internal static class Probe
         var crimson = VisualStyle.Presets[0];
         var calm = scene.Update(0, center, area, options, crimson);
         renderer.Draw(size, calm, Path.ChangeExtension(report, ".calm.png"));
+        foreach (var face in Enum.GetValues<ClockFace>())
+            renderer.Draw(size, calm, Path.ChangeExtension(report, $".clock-{face}.png"),
+                new ClockOptions(Enabled: true, Face: face, Font: (ClockFont)face, Scale: 125));
         foreach (var shape in Enum.GetValues<EyeShape>())
         {
             if (shape == EyeShape.Classic)

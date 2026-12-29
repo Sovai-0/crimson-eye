@@ -32,7 +32,7 @@ internal sealed partial class SettingsWindow
         layout.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 202));
         layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
 
-        var sidebar = new Panel { Dock = DockStyle.Fill, Margin = Padding.Empty, Padding = new Padding(0, 25, 0, 8), TabIndex = 0 };
+        var sidebar = new Panel { Dock = DockStyle.Fill, AutoScroll = true, Margin = Padding.Empty, Padding = new Padding(0, 18, 0, 8), TabIndex = 0 };
         rail.Padding = new Padding(10, 11, 10, 10);
         rail.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         var brand = new FlowLayoutPanel

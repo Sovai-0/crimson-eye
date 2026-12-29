@@ -28,6 +28,7 @@ internal sealed record AppSettings
     public VisualStyle? CustomPreset { get; init; }
     public WindowOptions Window { get; init; } = new();
     public WallpaperOptions Wallpaper { get; init; } = new();
+    public ClockOptions Clock { get; init; } = new();
 
     public AppSettings Validated()
     {
@@ -44,6 +45,7 @@ internal sealed record AppSettings
                 StareTremorStrength = Math.Clamp(eye.StareTremorStrength, 0, EyeOptions.MaxStareTremorStrength),
                 StareTremorFrequency = Math.Clamp(eye.StareTremorFrequency, 1, EyeOptions.MaxStareTremorFrequency) },
             Style = NormalizeStyle(Style ?? VisualStyle.Presets[0]),
+            Clock = (Clock ?? new ClockOptions()).Validated(),
             SavedPresets = saved.Select(NormalizeStyle)
                 .Where(style => !VisualStyle.Presets.Any(builtIn => builtIn.Name.Equals(style.Name, StringComparison.OrdinalIgnoreCase)))
                 .DistinctBy(style => style.Name, StringComparer.OrdinalIgnoreCase).ToArray(),

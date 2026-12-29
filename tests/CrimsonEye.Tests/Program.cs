@@ -373,6 +373,17 @@ try
     Check(store.Load().SavedPresets.Length == 1, "migration is idempotent across restarts");
     File.WriteAllText(store.FilePath, "{missing");
     Check(store.Load().Style.Palette == Palette.Crimson, "broken JSON falls back to defaults");
+    var clock = new ClockOptions(true, ClockFace.Dial, ClockFont.Serif, X: 100, Y: 100, Scale: 200);
+    store.Save(saved with { Clock = clock });
+    Check(store.Load().Clock == clock, "clock configuration round trips");
+    foreach (var display in new[] { new Size(1920, 1080), new Size(900, 1600), new Size(320, 240) })
+    {
+        var bounds = clock.Bounds(display);
+        Check(bounds.Right == display.Width && bounds.Bottom == display.Height && bounds.Left >= 0 && bounds.Top >= 0,
+            "clock stays on screen at the bottom right");
+    }
+    Check(clock.Calendar(new DateTime(2026, 1, 1)) == "ЧЕТВЕРГ  ·  1 ЯНВАРЯ 2026", "Russian clock date");
+    Check((clock with { Date = false, Weekday = false }).Calendar(DateTime.Now) == "", "calendar can be hidden");
 }
 finally
 {

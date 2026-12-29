@@ -19,6 +19,7 @@ internal sealed class WallpaperWorker : ApplicationContext
     private DesktopSurface? surface;
     private Renderer? renderer;
     private Rectangle bounds;
+    private Rectangle workArea;
     private double retryAt;
     private double? failedAt;
     private bool readySignaled;
@@ -72,6 +73,8 @@ internal sealed class WallpaperWorker : ApplicationContext
 
         var display = TargetScreen(settings.Wallpaper.Monitor, Screen.AllScreens);
         Rectangle wanted = display.Bounds;
+        workArea = display.WorkingArea;
+        workArea.Offset(-wanted.Left, -wanted.Top);
         if (surface is not { IsAttached: true })
             ReleaseSurface();
         if (session.IsPaused)
@@ -125,7 +128,8 @@ internal sealed class WallpaperWorker : ApplicationContext
         try
         {
             var frame = scene.Update(now, EyeMotion.ReadCursor(), bounds, settings.Eye, settings.Style);
-            renderer!.Draw(surface.ClientSize, frame);
+            renderer!.Draw(surface.ClientSize, frame, clock: settings.Clock, reducedMotion: settings.Eye.ReducedMotion,
+                clockArea: workArea);
             failedAt = null;
             if (!readySignaled)
             {
